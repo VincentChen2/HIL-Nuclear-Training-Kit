@@ -2,4 +2,4 @@
 
 % Gets the name of the currently active Simulink model
 modelName = bdroot;
-disp("Model Name is: ", modelName);
+disp("Model Name is: " + modelName);
