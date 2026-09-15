@@ -1,3 +1,19 @@
+% DATASTREAM_DIAGNOSTICS Search a Simulink model for candidate signal blocks.
+%
+%   Searches the currently open Simulink model (via bdroot) for blocks
+%   whose names match any of a fixed list of keywords: PRIMARY, RCS, Core,
+%   Reactor, Neutron, Flux, Power, Thermal, NSSS. Useful for locating which
+%   subsystem a signal lives in when its exact block path is not known.
+%
+%   Output is printed to the Command Window. Each keyword section lists up
+%   to 20 matching block paths, with a "... and N more" line if the match
+%   count exceeds that limit.
+%
+%   Prerequisites:
+%       A Simulink model must be open in the current session.
+%
+%   See also REACTOR_DIAGNOSTICS.
+
 %% Model Name
 modelName = bdroot;
 if isempty(modelName)

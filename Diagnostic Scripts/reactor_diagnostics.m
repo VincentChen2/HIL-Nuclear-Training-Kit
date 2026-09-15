@@ -1,3 +1,24 @@
+% REACTOR_DIAGNOSTICS List nonvirtual blocks inside the RX CORE subsystem.
+%
+%   Walks the RX CORE subsystem of the currently open Simulink model (via
+%   bdroot) and prints two lists:
+%
+%       1. Nonvirtual blocks (Gains, Sums, Integrators, etc.), filtering
+%          out routing and organizational blocks like From, Goto, Mux, and
+%          SubSystem.
+%       2. Blocks whose names contain power-related keywords: Power, Pwr,
+%          Flux, Neutron, Q, Thermal, Fission.
+%
+%   Useful for tracing a signal back to the block that actually computes
+%   it. Assumes the standard ASHERAH path structure:
+%       <model>/Asherah NPP/PRIMARY/RX/RX CORE
+%
+%   Prerequisites:
+%       A Simulink model must be open in the current session, and its
+%       structure must match the path above.
+%
+%   See also DATASTREAM_DIAGNOSTICS.
+
 %% Model Name and Path
 modelName = bdroot;
 corePath = [modelName '/Asherah NPP/PRIMARY/RX/RX CORE'];
