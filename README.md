@@ -162,7 +162,7 @@ Notes:
 |-------------|-----------|--------------------------------------------------------------|
 | `HOST`      | `0.0.0.0` | Interface to bind to. `0.0.0.0` listens on all interfaces.   |
 | `PORT`      | `5005`    | TCP port to listen on. Must match the port in `SERIAL_PORT`. |
-| `THRESHOLD` | `100.26`  | Value above which the LED turns on. Set this to a value inside the drift range of the reactor power you observe, so the LED toggles visibly. |
+| `THRESHOLD` | `100`     | Value above which the LED turns on. Set this to a value inside the drift range of the reactor power you observe, so the LED toggles visibly. |
 
 ### Testing strategy
 

@@ -4,7 +4,7 @@ import serial
 from gpiozero import LED
 
 # Configuration
-THRESHOLD = 100.26   # LED turns ON when value > threshold
+THRESHOLD = 100   # LED turns ON when value > threshold
 BAUD_RATE = 115200
 GPIO_PIN = 17        # BCM numbering. GPIO 17 = physical pin 11.
 
