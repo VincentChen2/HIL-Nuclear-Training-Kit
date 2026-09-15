@@ -1,3 +1,16 @@
+"""
+Stream real-time reactor power from the ASHERAH NPP Simulator to hardware.
+
+Reads the ``RX_ReactorPower`` tag from the simulator's OPC UA server at
+1 Hz, then fans each sample out three ways: to the console, to a CSV log,
+and to a serial port. The serial output can target real hardware (a COM
+port or device path) or a TCP socket for testing against ``virtual_pi.py``.
+
+Requires the ASHERAH OPC UA server (``i4BrSrv``) to be running, plus the
+Simulink model to be actively simulating. See the project README for
+setup instructions.
+"""
+
 from opcua import Client
 from opcua.common.node import Node
 import serial
@@ -18,6 +31,17 @@ SERIAL_PORT = "socket://localhost:5005"
 BAUD_RATE = 115200
 
 def find_node(node: Node, target_name: str, depth: int = 0) -> Node | None:
+    """
+    Recursively search an OPC UA node tree for a child with the given name.
+
+    Args:
+        node: Node to search from.
+        target_name: Browse name to match (exact, case-sensitive).
+        depth: Recursion depth. Do not set manually.
+
+    Returns:
+        The matching node, or None if not found within the depth limit.
+    """
     if depth > 10:
         return None
     try:

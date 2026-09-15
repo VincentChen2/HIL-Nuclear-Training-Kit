@@ -1,3 +1,20 @@
+"""
+List all reactor-relevant tags exposed by the ASHERAH OPC UA server.
+
+Walks the server's node tree, filters out OPC UA server diagnostics
+(Auditing, BuildDate, MaxNodesPerRead, etc.), and prints a two-column
+table mapping each reactor tag to a human-readable description. Used to
+generate ``docs/Parameter Tags.pdf``.
+
+The tag-to-description mapping is heuristic: it splits tags on underscores
+and CamelCase boundaries, then looks up each token in a fixed dictionary
+based on ANS documentation and standard PWR nomenclature. Unrecognized
+tokens pass through unchanged so they can be extended by hand.
+
+Requires the ASHERAH OPC UA server to be running. See the project README
+for setup instructions.
+"""
+
 from opcua import Client
 from opcua.common.node import Node
 import re
@@ -86,12 +103,30 @@ COMPOUND_MAP = {
 
 
 def split_camel(s: str) -> list:
+    """
+    Split a CamelCase identifier into its component words.
+
+    Args:
+        s: Identifier to split.
+
+    Returns:
+        List of word tokens.
+    """
     s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", s)
     s = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", s)
     return s.split()
 
 
 def correlate(tag: str) -> str | None:
+    """
+    Return a human-readable description for a reactor tag.
+
+    Args:
+        tag: Raw OPC UA browse name (e.g. ``RX_ReactorPower``).
+
+    Returns:
+        Formatted description, or None if the tag is not a reactor tag.
+    """
     if "_" not in tag:
         return None
     prefix, rest = tag.split("_", 1)
@@ -118,6 +153,14 @@ def correlate(tag: str) -> str | None:
 
 
 def walk(node: Node, rows: list, depth: int = 0) -> None:
+    """
+    Recursively collect browse names of all readable nodes.
+
+    Args:
+        node: Node to walk from.
+        rows: Accumulator list. Appended in-place.
+        depth: Recursion depth. Do not set manually.
+    """
     if depth > MAX_DEPTH:
         return
     try:

@@ -1,14 +1,35 @@
+"""
+Receive reactor power over serial and drive a Raspberry Pi GPIO LED.
+
+Opens the incoming serial device, reads newline-terminated ASCII floats,
+and toggles an LED whenever the value crosses a configurable threshold.
+Only acts on state changes, so the console and GPIO stay quiet during
+long stretches where the value stays on one side of the threshold.
+
+Assumes USB gadget mode is enabled on the Pi and the sender is configured
+to write to the corresponding device. See ``docs/Directions.pdf`` for
+setup instructions.
+"""
+
 import glob
 import sys
 import serial
 from gpiozero import LED
 
 # Configuration
-THRESHOLD = 100   # LED turns ON when value > threshold
+THRESHOLD = 100      # LED turns ON when value > threshold
 BAUD_RATE = 115200
 GPIO_PIN = 17        # BCM numbering. GPIO 17 = physical pin 11.
 
-def find_serial_port():
+def find_serial_port() -> str | None:
+    """
+    Return the first available serial device, or None if none found.
+
+    Tries ``/dev/ttyGS*``, then ``/dev/ttyACM*``, then ``/dev/ttyUSB*``.
+
+    Returns:
+        Path to a serial device, or None.
+    """
     patterns = ["/dev/ttyGS*", "/dev/ttyACM*", "/dev/ttyUSB*"]
     for pat in patterns:
         hits = sorted(glob.glob(pat))
