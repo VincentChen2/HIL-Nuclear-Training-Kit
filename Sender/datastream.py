@@ -6,20 +6,49 @@ Reads the ``RX_ReactorPower`` tag from the simulator's OPC UA server at
 and to a serial port. The serial output can target real hardware (a COM
 port or device path) or a TCP socket for testing against ``virtual_pi.py``.
 
-Requires the ASHERAH OPC UA server (``i4BrSrv``) to be running, plus the
-Simulink model to be actively simulating. See the project README for
-setup instructions.
+Supports both ASHERAH 1.0 (localhost) and 2.0 (networked). Select the
+deployment with ``--sim v1`` or ``--sim v2``; override the URL entirely
+with ``--url``.
+
+Requires the ASHERAH OPC UA server to be running, plus the Simulink
+model (1.0) or the containerized stack (2.0) to be actively simulating.
+See the project README for setup instructions.
 """
 
 from opcua import Client
 from opcua.common.node import Node
+import argparse
 import serial
 import csv
 import time
 from datetime import datetime
 
-# The OPC UA server URL (from the ANS User Guide)
-URL = "opc.tcp://localhost:53530/"
+# Named presets for known ASHERAH deployments.
+SIM_URLS = {
+    "v1": "opc.tcp://localhost:53530/",
+    "v2": "opc.tcp://10.2.1.10:53530/",
+}
+DEFAULT_SIM = "v1"
+
+# Parse command-line arguments
+parser = argparse.ArgumentParser(
+    description="Stream ASHERAH reactor power to console, CSV, and serial.",
+)
+parser.add_argument(
+    "--sim",
+    choices=sorted(SIM_URLS.keys()),
+    default=DEFAULT_SIM,
+    help=f"Which ASHERAH deployment to connect to (default: {DEFAULT_SIM}).",
+)
+parser.add_argument(
+    "--url",
+    default=None,
+    help="Override the OPC UA URL directly (bypasses --sim).",
+)
+args = parser.parse_args()
+
+URL = args.url if args.url else SIM_URLS[args.sim]
+
 DELAY = 1
 LOG_FILE = "rx_power_log.csv"
 

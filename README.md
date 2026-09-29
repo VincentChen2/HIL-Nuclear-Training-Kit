@@ -3,17 +3,16 @@
 ## ASHERAH Reactor Power Data Stream
 
 A toolkit for streaming real-time reactor power from the ASHERAH NPP
-Simulator (running in MATLAB/Simulink) to external hardware over a
-serial connection. The kit includes a sender that reads from the
-simulator's OPC UA server, two receiver implementations (Raspberry Pi
-and Arduino), a mock receiver for testing without hardware, and
-diagnostic utilities for discovering available tags.
+Simulator to external hardware over a serial connection. The kit includes
+a sender that reads from the simulator's OPC UA server, two receiver
+implementations (Raspberry Pi and Arduino), a mock receiver for testing
+without hardware, and diagnostic utilities for discovering available tags.
 
 ### What it does
 
-The sender connects to the OPC UA server the ASHERAH Simulink model
-exposes, locates the `RX_ReactorPower` node, and reads its value once
-per second. Each sample is:
+The sender connects to the OPC UA server the ASHERAH Simulator exposes,
+locates the `RX_ReactorPower` node, and reads its value once per second.
+Each sample is:
 
 1. Printed to the console as a percentage (e.g. `99.9731 %`)
 2. Appended to a CSV log with an ISO-8601 timestamp
@@ -24,7 +23,7 @@ and toggles an LED (or any other indicator) when the value crosses it.
 Two receiver implementations are included:
 
 - `pi_receiver.py` — for Raspberry Pi. Toggles a single LED at one
-  threshold.
+  threshold. Setup details in `docs/Directions.pdf`.
 - `ANSoutput_1.1.ino` — for Arduino. Uses two LEDs (red above 100%,
   green at or below 100%).
 
@@ -33,9 +32,9 @@ and will be unified during the alpha prototype phase.
 
 The data pipeline looks like this:
 
-    ASHERAH Simulink model
+    ASHERAH Simulator
        ↓  (writes once per second)
-    OPC UA Server (i4BrSrv on localhost:53530)
+    OPC UA Server
        ↓  (datastream.py reads)
        ├── Python console output
        ├── CSV log file (rx_power_log.csv)
@@ -70,27 +69,25 @@ The data pipeline looks like this:
 | `diagnostics/` | `datastream_diagnostics.m` | MATLAB script that searches a Simulink model for candidate signal blocks.                |
 |                | `reactor_diagnostics.m`    | MATLAB script that lists nonvirtual blocks inside the RX CORE subsystem.                 |
 |                | `tags.py`                  | OPC UA client that walks the server tree and outputs a table of reactor tags.            |
-| `docs/`        | `Directions.pdf`           | Raspberry Pi setup instructions (USB gadget mode, LED wiring, script deployment).        |
+| `docs/`        | `Directions.pdf`           | Hardware setup for the Raspberry Pi receiver, including gadget mode, wiring, deployment, and Pi-specific troubleshooting. |
 |                | `Parameter Tags.pdf`       | Reference table of 153 simulator tags and their real-reactor correlations.               |
 
 ### Before you begin
 
 #### 1. ASHERAH must be running
 
-The OPC UA server is started separately from the Simulink model. Before
-running this script, make sure:
+The OPC UA server is started separately from the simulator. The exact
+steps depend on which version of ASHERAH you're using:
 
-- The `i4BrSrv` OPC UA server is running. From the ASHERAH install
-  folder, this is typically started with running the following commands in a terminal:
-
-        cd [ANS_15JUL21]\I4\Win64
-        cancer.exe simulation.xml
-
-- The Simulink model is running (via `ans_app` START button, or by
-pressing Run in Simulink after `ans_load` and `ans_simdiag_15jul21`).
+- **ASHERAH 1.0 (local Simulink).** Start `i4BrSrv` from the install
+  folder, then start the Simulink model. See the ASHERAH 1.0 User Guide
+  for the exact commands.
+- **ASHERAH 2.0 (containerized).** Follow the deployment instructions
+  provided with the ANS 2.0 release. The OPC UA server is exposed on
+  the network rather than on localhost.
 
 Without a running simulation, the OPC UA tags will exist but their
-values will be static (whatever they were at initialization).
+values will be static.
 
 #### 2. Python
 
@@ -118,8 +115,17 @@ If you get a permissions error, use `pip install --user opcua` and
 
 ### Usage
 
-Testing on the VDI without hardware requires two terminals, both opened
-to the project folder.
+The sender accepts two optional flags that select which ASHERAH
+deployment to connect to:
+
+    python datastream.py --sim v1     # ASHERAH 1.0
+    python datastream.py --sim v2     # ASHERAH 2.0
+    python datastream.py --url opc.tcp://host:port/   # custom URL
+
+If neither flag is given, the default is `--sim v1`.
+
+Testing without hardware requires two terminals, both opened to the
+project folder.
 
 **Terminal 1 — start the mock receiver:**
 
@@ -132,11 +138,11 @@ Expected output:
 
 **Terminal 2 — start the sender** (with ASHERAH already running):
 
-        python datastream.py
+        python datastream.py --sim v2
 
 Expected output on Terminal 2:
 
-    Connecting to opc.tcp://localhost:53530/...
+    Connecting to opc.tcp://10.2.1.10:53530/...
     Connected successfully!
     Searching for 'RX_ReactorPower' in the node tree...
     Found node! NodeID: StringNodeId(ns=5;s=RX_ReactorPower)
@@ -188,86 +194,27 @@ Notes:
 
 | Variable      | Default                      | Purpose                                                                                                                                                                                                                                   |
 |---------------|------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `URL`         | `opc.tcp://localhost:53530/` | OPC UA server address. Change this only if the server is on a different machine or port.                                                                                                                                                  |
+| `SIM_URLS`    | see below                    | Dictionary of known ASHERAH deployments, keyed by short name (`v1`, `v2`). Edit here to add or update deployments.                                                                                                                        |
+| `URL`         | `opc.tcp://localhost:53530/` | Effective OPC UA server address. Set at runtime by `--sim` or `--url`; the value shown is the fallback default.                                                                                                                           |
 | `DELAY`       | `1`                          | Seconds between readings. Lower values give faster updates but may flood the console and produce larger logs.                                                                                                                             |
 | `LOG_FILE`    | `rx_power_log.csv`           | Path to the output CSV file. Can be relative or absolute.                                                                                                                                                                                 |
 | `SERIAL_PORT` | `socket://localhost:5005`    | Serial output target. Use `socket://host:port` for testing with `virtual_pi.py`, a COM port (e.g. `COM3`) for real hardware on Windows, or a device path (e.g. `/dev/ttyACM0`) on Linux. Set to `None` to disable serial output entirely. |
 | `BAUD_RATE`   | `115200`                     | Serial baud rate. Must match the receiver.                                                                                                                                                                                                |
 
-#### Mock receiver (`virtual_pi.py`)
+Current `SIM_URLS`:
 
-| Variable    | Default   | Purpose                                                                                                                                      |
-|-------------|-----------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| `HOST`      | `0.0.0.0` | Interface to bind to. `0.0.0.0` listens on all interfaces.                                                                                   |
-| `PORT`      | `5005`    | TCP port to listen on. Must match the port in `SERIAL_PORT`.                                                                                 |
-| `THRESHOLD` | `100`     | Value above which the LED turns on. Set this to a value inside the drift range of the reactor power you observe, so the LED toggles visibly. |
+    {
+        "v1": "opc.tcp://localhost:53530/",
+        "v2": "opc.tcp://10.2.1.10:53530/",
+    }
 
-#### Raspberry Pi receiver (`pi_receiver.py`)
+#### Receivers
 
-| Variable    | Default   | Purpose                                                       |
-|-------------|-----------|---------------------------------------------------------------|
-| `THRESHOLD` | `100`     | Value above which the LED turns on.                           |
-| `BAUD_RATE` | `115200`  | Serial baud rate. Must match `BAUD_RATE` in `datastream.py`.  |
-| `GPIO_PIN`  | `17`      | BCM pin number for the LED. GPIO 17 = physical pin 11.        |
+Receiver configuration tables are documented alongside each receiver's
+setup instructions:
 
-#### Arduino receiver (`ANSoutput_1.1.ino`)
-
-The Arduino sketch hardcodes its configuration as constants at the top
-of the file:
-
-| Constant     | Default | Purpose                                                       |
-|--------------|---------|---------------------------------------------------------------|
-| `redLight`   | `5`     | Digital pin for the red LED. On when reactor power > 100%.    |
-| `greenLight` | `4`     | Digital pin for the green LED. On when reactor power ≤ 100%.  |
-
-The baud rate is set inside `setup()` and must match `BAUD_RATE` in
-`datastream.py`.
-
-### Receiver setup — Raspberry Pi
-
-Full step-by-step instructions are in `docs/Directions.pdf`. The
-summary below is a quick reference; consult the PDF for hardware
-wiring, USB gadget mode configuration, and troubleshooting.
-
-#### What the receiver does
-
-`pi_receiver.py` opens the incoming serial port, reads ASCII float
-values terminated by newlines, and toggles a GPIO LED when the value
-crosses a configurable threshold.
-
-#### Pi requirements
-
-- Raspberry Pi (developed and tested on a Pi Zero 2 W)
-- Raspberry Pi OS installed and booted
-- USB gadget mode enabled (see `Directions.pdf`, Section 3)
-- `pyserial` and `gpiozero` installed:
-
-        pip install pyserial gpiozero
-
-- An LED wired to GPIO 17 (pin 11) with a 330 ohm resistor to GND
-  (pin 6)
-
-#### Pi deployment
-
-Copy `pi_receiver.py` to the Pi (via USB drive, `scp`, or manual paste).
-Then, with the Pi connected to the sender's USB port:
-
-        python3 pi_receiver.py
-
-Expected output:
-
-    Using serial port: /dev/ttyGS0
-    Baud rate: 115200, threshold: 100 %
-    LED on GPIO 17. Waiting for data...
-
-The LED will toggle as the reactor power crosses the threshold.
-
-#### Adjusting the threshold
-
-The default `THRESHOLD = 100` may or may not fall inside the range the
-reactor power is currently drifting through. Observe the values printed
-by `datastream.py` for ~30 seconds, pick a midpoint, and edit the
-`THRESHOLD` constant at the top of `pi_receiver.py`.
+- Raspberry Pi: see `docs/Directions.pdf`.
+- Arduino: see the Arduino receiver section below.
 
 ### Receiver setup — Arduino
 
@@ -294,6 +241,19 @@ reactor power is above or below 100%.
 - Red LED to digital pin 5
 - Green LED to digital pin 4
 - Both LED cathodes to GND through resistors
+
+#### Configuration
+
+The Arduino sketch hardcodes its configuration as constants at the top
+of the file:
+
+| Constant     | Default | Purpose                                                       |
+|--------------|---------|---------------------------------------------------------------|
+| `redLight`   | `5`     | Digital pin for the red LED. On when reactor power > 100%.    |
+| `greenLight` | `4`     | Digital pin for the green LED. On when reactor power ≤ 100%.  |
+
+The baud rate is set inside `setup()` and must match `BAUD_RATE` in
+`datastream.py`.
 
 #### Arduino deployment
 
@@ -325,7 +285,9 @@ used to generate `docs/Parameter Tags.pdf`.
 
 With ASHERAH running, run:
 
-    python tags.py
+    python tags.py --sim v2
+
+The `--sim` flag works the same as in `datastream.py`.
 
 The console output is a plain-text table with columns `Parameter` and
 `Real-Reactor Correlation`. To regenerate the PDF, redirect the output
@@ -357,23 +319,24 @@ from the MATLAB Command Window with the ASHERAH model open.
 
 #### "Connection refused" or "Could not connect"
 
-- The OPC UA server isn't running. Start `cancer.exe simulation.xml`
-  (see Before you begin).
-- The server is running on a different port. Check `simulation.xml`
-  for the configured port and update `URL` in the script.
+- The OPC UA server isn't running. See Before you begin for your
+  ASHERAH version.
+- The wrong `--sim` preset was used. Confirm the URL printed by the
+  sender matches the deployment you intended to connect to.
+- The server is running on a different port. Update `SIM_URLS` in
+  `datastream.py` or pass `--url` explicitly.
 
 #### "Could not find 'RX_ReactorPower'"
 
 - The script will print the top-level nodes it does see. Use that
   output to adjust the search in `find_node()`.
-- The server may not have loaded its tag list. Make sure
-  `simulation.xml` matches the ANS release you're running.
+- The server may not have loaded its tag list. Make sure the simulator
+  is fully initialized before running the sender.
 
 #### Values are static (not changing)
 
-- The Simulink simulation isn't actually running. Confirm the
-  simulation status in the Simulink toolbar, or check the ans_app
-  window: the STOP button should be active, not START.
+- The simulation isn't actually running. Confirm that the ASHERAH UI
+  shows the simulation in an active state.
 
 #### Values look wrong (e.g. always 0, or in the millions)
 
@@ -400,35 +363,11 @@ from the MATLAB Command Window with the ASHERAH model open.
   absolute path like `C:\ANS_DataStream\rx_power_log.csv` in `LOG_FILE`
   if in doubt.
 
-#### The Pi shows "No serial device found"
-
-- The USB cable is in the wrong port. Use the OTG port, not the power
-  port.
-- USB gadget mode isn't enabled. See `docs/Directions.pdf`, Section 3.
-- The cable is charge-only. Swap for a data cable.
-- Checked paths are `/dev/ttyGS*`, `/dev/ttyACM*`, `/dev/ttyUSB*`.
-  The error message lists what the script looked for.
-
-#### No COM port appears on the sender
-
-- Try a different USB cable (charge-only cables are a common cause).
-- On Windows, install the Raspberry Pi USB serial driver.
-- On Linux/Mac, check `ls /dev/tty.*` to see available devices.
-
-#### The Pi LED doesn't toggle
-
-- `THRESHOLD` in `pi_receiver.py` is outside the current reactor power
-  range. Observe `datastream.py` output for ~30 seconds, pick a value
-  in the middle of the range, and update the constant.
-- The LED is wired to the wrong pin. Confirm the anode side connects
-  to GPIO 17 (pin 11) through a 330 ohm resistor, and the cathode side
-  connects to GND (pin 6).
-
 #### `cryptography is not installed, use of crypto disabled`
 
 - Just a warning, nothing actually important is happening. The `opcua`
-  library checks for optional cryptography support, but ANS's local
-  OPC UA server doesn't use encryption. Ignore it, or silence it with
+  library checks for optional cryptography support, and most ASHERAH
+  deployments don't require it. Ignore it, or silence it with
   `pip install cryptography`.
 
 #### Python errors about `Node | None`
@@ -437,6 +376,10 @@ from the MATLAB Command Window with the ASHERAH model open.
   add this as the first line of the script:
 
         from __future__ import annotations
+
+#### Hardware-specific problems (Pi)
+
+- See `docs/Directions.pdf` for Pi-specific troubleshooting.
 
 ### Extending
 
@@ -464,6 +407,12 @@ values, you'll need to update both ends:
 
 This will also require updating the receiver's threshold logic if the
 different tags need different behaviors.
+
+#### Adding a new ASHERAH deployment
+
+Add an entry to the `SIM_URLS` dictionary at the top of `datastream.py`
+and `tags.py`. Both scripts accept any key defined there via the
+`--sim` flag.
 
 #### Swapping serial for a network transport
 
