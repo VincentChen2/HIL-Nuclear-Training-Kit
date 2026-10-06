@@ -1,18 +1,19 @@
 # Portable-Hardware-in-the-Loop-OT-Training-Kit-for-Global-Nuclear-Cybersecurity-Education
 
-## ASHERAH Reactor Power Data Stream
+## ASHERAH / ARCADE Reactor Power Data Stream
 
-A toolkit for streaming real-time reactor power from the ASHERAH NPP
-Simulator to external hardware over a serial connection. The kit includes
-a sender that reads from the simulator's OPC UA server, two receiver
-implementations (Raspberry Pi and Arduino), a mock receiver for testing
-without hardware, and diagnostic utilities for discovering available tags.
+A toolkit for streaming real-time reactor power from an ASHERAH NPP
+Simulator or the ARCADE training environment to external hardware over
+a serial connection. The kit includes a sender that reads from either
+OPC UA or Modbus, two receiver implementations (Raspberry Pi and
+Arduino), a mock receiver for testing without hardware, and diagnostic
+utilities for discovering available OPC UA tags.
 
 ### What it does
 
-The sender connects to the OPC UA server the ASHERAH Simulator exposes,
-locates the `RX_ReactorPower` node, and reads its value once per second.
-Each sample is:
+The sender reads the `RX_ReactorPower` value once per second from one
+of three deployments (ASHERAH 1.0, ASHERAH 2.0, or ARCADE) and fans each
+sample out three ways:
 
 1. Printed to the console as a percentage (e.g. `99.9731 %`)
 2. Appended to a CSV log with an ISO-8601 timestamp
@@ -32,13 +33,14 @@ and will be unified during the alpha prototype phase.
 
 The data pipeline looks like this:
 
-    ASHERAH Simulator
-       ↓  (writes once per second)
-    OPC UA Server
-       ↓  (datastream.py reads)
-       ├── Python console output
-       ├── CSV log file (rx_power_log.csv)
-       └── Serial port (real hardware or socket://localhost:5005)
+    ASHERAH 1.0 / 2.0              ARCADE environment
+    (OPC UA server)                (Modbus, SG PLC)
+         ↓                              ↓
+         └──────── datastream.py ───────┘
+                       ↓
+                       ├── Python console output
+                       ├── CSV log file (rx_power_log.csv)
+                       └── Serial port (real hardware or socket://localhost:5005)
 
 ### Repository contents
 
@@ -58,36 +60,38 @@ The data pipeline looks like this:
     │   └── tags.py
     └── docs/
         ├── Directions.pdf
-        └── Parameter Tags.pdf
+        ├── Parameter Tags.pdf
+        ├── Starting ANS2.0.pdf
+        └── Starting ARCADE.pdf
 
-| Directory      | File                       | Purpose                                                                                  |
-|----------------|----------------------------|------------------------------------------------------------------------------------------|
-| `sender/`      | `datastream.py`            | Reads reactor power from OPC UA, prints to console, logs to CSV, and streams to serial.  |
-| `receiver/`    | `pi_receiver.py`           | Raspberry Pi receiver. Parses serial input and toggles a GPIO LED.                       |
-|                | `ANSoutput_1.1.ino`        | Arduino receiver. Parses serial input and drives two LEDs (red/green).                   |
-| `testing/`     | `virtual_pi.py`            | Mock receiver for testing on the VDI. Listens on TCP and emulates LED behavior.          |
-| `diagnostics/` | `datastream_diagnostics.m` | MATLAB script that searches a Simulink model for candidate signal blocks.                |
-|                | `reactor_diagnostics.m`    | MATLAB script that lists nonvirtual blocks inside the RX CORE subsystem.                 |
-|                | `tags.py`                  | OPC UA client that walks the server tree and outputs a table of reactor tags.            |
-| `docs/`        | `Directions.pdf`           | Hardware setup for the Raspberry Pi receiver, including gadget mode, wiring, deployment, and Pi-specific troubleshooting. |
-|                | `Parameter Tags.pdf`       | Reference table of 153 simulator tags and their real-reactor correlations.               |
+| Directory      | File                       | Purpose                                                                                     |
+|----------------|----------------------------|---------------------------------------------------------------------------------------------|
+| `sender/`      | `datastream.py`            | Reads reactor power (OPC UA or Modbus), prints to console, logs to CSV, streams to serial.  |
+| `receiver/`    | `pi_receiver.py`           | Raspberry Pi receiver. Parses serial input and toggles a GPIO LED.                          |
+|                | `ANSoutput_1.1.ino`        | Arduino receiver. Parses serial input and drives two LEDs (red/green).                      |
+| `testing/`     | `virtual_pi.py`            | Mock receiver for testing on the VDI. Listens on TCP and emulates LED behavior.             |
+| `diagnostics/` | `datastream_diagnostics.m` | MATLAB script that searches a Simulink model for candidate signal blocks.                   |
+|                | `reactor_diagnostics.m`    | MATLAB script that lists nonvirtual blocks inside the RX CORE subsystem.                    |
+|                | `tags.py`                  | OPC UA client that walks the server tree and outputs a table of reactor tags.               |
+| `docs/`        | `Directions.pdf`           | Raspberry Pi receiver setup (gadget mode, wiring, deployment, Pi-specific troubleshooting). |
+|                | `Parameter Tags.pdf`       | Reference table of 153 OPC UA tags and their real-reactor correlations.                     |
+|                | `Starting ANS2.0.pdf`      | Step-by-step instructions for starting the ANS 2.0 environment.                             |
+|                | `Starting ARCADE.pdf`      | Step-by-step instructions for starting the ARCADE environment.                              |
 
 ### Before you begin
 
-#### 1. ASHERAH must be running
+#### 1. Deployment must be running
 
-The OPC UA server is started separately from the simulator. The exact
-steps depend on which version of ASHERAH you're using:
+Each supported deployment has its own startup procedure. See the
+corresponding document:
 
-- **ASHERAH 1.0 (local Simulink).** Start `i4BrSrv` from the install
-  folder, then start the Simulink model. See the ASHERAH 1.0 User Guide
-  for the exact commands.
-- **ASHERAH 2.0 (containerized).** Follow the deployment instructions
-  provided with the ANS 2.0 release. The OPC UA server is exposed on
-  the network rather than on localhost.
+- **ASHERAH 1.0 (local Simulink).** See the ASHERAH 1.0 User Guide
+  included with the ANS_15JUL21 release.
+- **ASHERAH 2.0 (containerized).** See `docs/Starting ANS2.0.pdf`.
+- **ARCADE (minimega / Modbus).** See `docs/Starting ARCADE.pdf`.
 
-Without a running simulation, the OPC UA tags will exist but their
-values will be static.
+Without a running simulation, the values will be static or the
+connection will be refused.
 
 #### 2. Python
 
@@ -97,13 +101,22 @@ Python 3.10 or newer is required. To check run the following command in a termin
 
 #### 3. Python packages
 
-Install both required packages with the following commands in a terminal:
+The packages needed depend on which deployments you intend to use:
 
-        pip install opcua
-        pip install pyserial
+| Package    | Needed for                                     |
+|------------|------------------------------------------------|
+| `opcua`    | `--sim v1`, `--sim v2` (OPC UA sources)        |
+| `pyserial` | Serial output to real hardware (COM port, etc.)|
 
-If you get a permissions error, use `pip install --user opcua` and
-`pip install --user pyserial` instead.
+Install with:
+
+        pip install opcua pyserial
+
+If you get a permissions error, use `pip install --user opcua pyserial`.
+
+The `--sim arcade` preset uses only Python's standard library — no
+installation required. On hosts without `pyserial`, the mock receiver
+(`socket://localhost:5005`) still works via a built-in fallback.
 
 ### Installation
 
@@ -115,14 +128,16 @@ If you get a permissions error, use `pip install --user opcua` and
 
 ### Usage
 
-The sender accepts two optional flags that select which ASHERAH
-deployment to connect to:
+The sender accepts two optional flags that select which deployment to
+connect to:
 
-    python datastream.py --sim v1     # ASHERAH 1.0
-    python datastream.py --sim v2     # ASHERAH 2.0
-    python datastream.py --url opc.tcp://host:port/   # custom URL
+    python datastream.py --sim v1       # ASHERAH 1.0 (OPC UA, localhost)
+    python datastream.py --sim v2       # ASHERAH 2.0 (OPC UA, networked)
+    python datastream.py --sim arcade   # ARCADE (Modbus, SG PLC)
+    python datastream.py --url opc.tcp://host:port/   # custom OPC UA URL
 
-If neither flag is given, the default is `--sim v1`.
+If neither flag is given, the default is `--sim v1`. The `--url` flag
+is only valid for OPC UA presets.
 
 Testing without hardware requires two terminals, both opened to the
 project folder.
@@ -136,30 +151,28 @@ Expected output:
     Mock Pi listening on 0.0.0.0:5005, threshold = 100.26 %
     Waiting for sender...
 
-**Terminal 2 — start the sender** (with ASHERAH already running):
+**Terminal 2 — start the sender** (with the deployment already running):
 
-        python datastream.py --sim v2
+        python datastream.py --sim arcade
 
 Expected output on Terminal 2:
 
-    Connecting to opc.tcp://10.2.1.10:53530/...
+    Connecting to Modbus PLC 20.0.1.15:502, register 2056, slave 1...
     Connected successfully!
-    Searching for 'RX_ReactorPower' in the node tree...
-    Found node! NodeID: StringNodeId(ns=5;s=RX_ReactorPower)
+    Note: pyserial not installed, using socket fallback.
     Serial output open on socket://localhost:5005 at 115200 baud
     Logging to rx_power_log.csv
     Reading values every 1 second. Press Ctrl+C to stop.
-    RX_ReactorPower = 100.2746 %
-    RX_ReactorPower = 100.2703 %
-    RX_ReactorPower = 100.2660 %
+    RX_ReactorPower = 99.9865 %
+    RX_ReactorPower = 99.9866 %
+    RX_ReactorPower = 99.9866 %
     ...
 
 Expected output on Terminal 1 when the value crosses the threshold:
 
     Sender connected from ('127.0.0.1', 53233)
-    [   1] LED ON  (value = 100.2746 %, threshold = 100.26 %)
-    [  18] LED OFF (value = 100.2594 %, threshold = 100.26 %)
-    [  42] LED ON  (value = 100.2612 %, threshold = 100.26 %)
+    [   1] LED ON  (value = 99.9865 %, threshold = 99.9860 %)
+    [  42] LED OFF (value = 99.9859 %, threshold = 99.9860 %)
     ...
 
 The mock receiver only prints when the LED **state changes**, so long
@@ -192,20 +205,21 @@ Notes:
 
 #### Sender (`datastream.py`)
 
-| Variable      | Default                      | Purpose                                                                                                                                                                                                                                   |
-|---------------|------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `SIM_URLS`    | see below                    | Dictionary of known ASHERAH deployments, keyed by short name (`v1`, `v2`). Edit here to add or update deployments.                                                                                                                        |
-| `URL`         | `opc.tcp://localhost:53530/` | Effective OPC UA server address. Set at runtime by `--sim` or `--url`; the value shown is the fallback default.                                                                                                                           |
-| `DELAY`       | `1`                          | Seconds between readings. Lower values give faster updates but may flood the console and produce larger logs.                                                                                                                             |
-| `LOG_FILE`    | `rx_power_log.csv`           | Path to the output CSV file. Can be relative or absolute.                                                                                                                                                                                 |
-| `SERIAL_PORT` | `socket://localhost:5005`    | Serial output target. Use `socket://host:port` for testing with `virtual_pi.py`, a COM port (e.g. `COM3`) for real hardware on Windows, or a device path (e.g. `/dev/ttyACM0`) on Linux. Set to `None` to disable serial output entirely. |
-| `BAUD_RATE`   | `115200`                     | Serial baud rate. Must match the receiver.                                                                                                                                                                                                |
+| Variable       | Default                       | Purpose                                                                                                                                                                                  |
+|----------------|-------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `SIM_PRESETS`  | see below                     | Dictionary of known deployments, keyed by short name. Edit here to add or update deployments.                                                                                            |
+| `DEFAULT_SIM`  | `"v1"`                        | Which preset to use if `--sim` is not passed.                                                                                                                                            |
+| `DELAY`        | `1`                           | Seconds between readings.                                                                                                                                                                |
+| `LOG_FILE`     | `rx_power_log.csv`            | Path to the output CSV file.                                                                                                                                                             |
+| `SERIAL_PORT`  | `socket://localhost:5005`     | Serial output target. Use `socket://host:port` for testing, a COM port (e.g. `COM3`) for hardware on Windows, or a device path (e.g. `/dev/ttyACM0`) on Linux. Set to `None` to disable. |
+| `BAUD_RATE`    | `115200`                      | Serial baud rate. Must match the receiver.                                                                                                                                               |
 
-Current `SIM_URLS`:
+Current `SIM_PRESETS`:
 
     {
-        "v1": "opc.tcp://localhost:53530/",
-        "v2": "opc.tcp://10.2.1.10:53530/",
+        "v1":     {"proto": "opcua",  "url": "opc.tcp://localhost:53530/", "tag": "RX_ReactorPower"},
+        "v2":     {"proto": "opcua",  "url": "opc.tcp://10.2.1.10:53530/", "tag": "RX_ReactorPower"},
+        "arcade": {"proto": "modbus", "ip": "20.0.1.15", "port": 502, "register": 2056, "slave": 1},
     }
 
 #### Receivers
@@ -272,9 +286,13 @@ The Arduino sketch does not use a configurable threshold — the value
 
 ### Discovering tags
 
-The OPC UA server exposes roughly 150+ reactor tags. If you want to
+The OPC UA deployments expose roughly 150+ reactor tags. If you want to
 stream something other than `RX_ReactorPower`, this section shows how
 to find what's available.
+
+**Note:** This tooling only applies to the OPC UA presets (`v1`, `v2`).
+ARCADE exposes a fixed set of tags through the DataBroker's Modbus
+mapping; see the DataBroker config for the register list.
 
 #### Generate a tag reference table
 
@@ -319,31 +337,40 @@ from the MATLAB Command Window with the ASHERAH model open.
 
 #### "Connection refused" or "Could not connect"
 
-- The OPC UA server isn't running. See Before you begin for your
-  ASHERAH version.
-- The wrong `--sim` preset was used. Confirm the URL printed by the
-  sender matches the deployment you intended to connect to.
-- The server is running on a different port. Update `SIM_URLS` in
-  `datastream.py` or pass `--url` explicitly.
+- The deployment isn't running. See Before you begin for the startup
+  procedure for your deployment.
+- The wrong `--sim` preset was used. Confirm the address printed by
+  the sender matches the deployment you intended to connect to.
 
-#### "Could not find 'RX_ReactorPower'"
+#### "Could not find 'RX_ReactorPower'" (OPC UA presets)
 
 - The script will print the top-level nodes it does see. Use that
   output to adjust the search in `find_node()`.
 - The server may not have loaded its tag list. Make sure the simulator
   is fully initialized before running the sender.
 
+#### Modbus read fails (ARCADE preset)
+
+- Confirm the ARCADE environment is up and the PLC is reachable:
+
+        python3 -c "import socket; s=socket.socket(); s.settimeout(3); s.connect(('20.0.1.15',502)); print('reachable'); s.close()"
+
+- If the connection succeeds but values are zero, the register address
+  may be wrong. Verify against `/opt/DB/input.json` inside the SIM VM.
+- If values look scrambled, check the Modbus slave ID. The default is
+  `1`, but some PLC configurations use `0` or `255`.
+
 #### Values are static (not changing)
 
-- The simulation isn't actually running. Confirm that the ASHERAH UI
+- The simulation isn't actually running. Confirm the deployment UI
   shows the simulation in an active state.
 
 #### Values look wrong (e.g. always 0, or in the millions)
 
 - You may be reading a different tag than expected. The reactor power
-  in percent is `RX_ReactorPower`. If you want raw thermal power in
-  watts, that's a different tag (search for `RX_TotalPower` or similar
-  in `docs/Parameter Tags.pdf`).
+  in percent is `RX_ReactorPower`. For raw thermal power in watts, see
+  a different tag (search for `RX_TotalPower` or similar in
+  `docs/Parameter Tags.pdf`).
 
 #### The LED never toggles on `virtual_pi.py`
 
@@ -365,10 +392,9 @@ from the MATLAB Command Window with the ASHERAH model open.
 
 #### `cryptography is not installed, use of crypto disabled`
 
-- Just a warning, nothing actually important is happening. The `opcua`
-  library checks for optional cryptography support, and most ASHERAH
-  deployments don't require it. Ignore it, or silence it with
-  `pip install cryptography`.
+- Just a warning. The `opcua` library checks for optional cryptography
+  support, and most ASHERAH deployments don't require it. Ignore it, or
+  silence it with `pip install cryptography`.
 
 #### Python errors about `Node | None`
 
@@ -387,12 +413,11 @@ from the MATLAB Command Window with the ASHERAH model open.
 
 1. Find the tag you want in `docs/Parameter Tags.pdf` (or regenerate
    with `tags.py`).
-2. In `datastream.py`, replace `"RX_ReactorPower"` in the
-   `find_node(...)` call with the tag name.
+2. In `datastream.py`, update the `"tag"` field in the relevant
+   `SIM_PRESETS` entry.
 3. Update the print statement and CSV header to match.
-4. If the tag name is longer or shorter than the original, adjust the
-   wire format in the serial write if your receiver expects a fixed
-   width.
+
+For ARCADE, update the `"register"` field instead.
 
 #### Streaming multiple tags
 
@@ -408,11 +433,12 @@ values, you'll need to update both ends:
 This will also require updating the receiver's threshold logic if the
 different tags need different behaviors.
 
-#### Adding a new ASHERAH deployment
+#### Adding a new deployment
 
-Add an entry to the `SIM_URLS` dictionary at the top of `datastream.py`
-and `tags.py`. Both scripts accept any key defined there via the
-`--sim` flag.
+Add an entry to the `SIM_PRESETS` dictionary at the top of
+`datastream.py`. For OPC UA sources, specify `"proto": "opcua"` and a
+`"url"`. For Modbus sources, specify `"proto": "modbus"` along with
+`"ip"`, `"port"`, `"register"`, and `"slave"`.
 
 #### Swapping serial for a network transport
 
