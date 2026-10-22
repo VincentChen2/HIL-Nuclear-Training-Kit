@@ -32,21 +32,37 @@ from typing import Any
 # extracted from the simulator.
 # ==============================================================================
 PARAMETERS: list[dict[str, Any]] = [
-    {
-        "name": "RX_ReactorPower",
-        "opcua": "RX_ReactorPower",
-        "modbus": {"ip": "20.0.1.15", "port": 502, "register": 2056, "slave": 1}
-    },
-    {
-        "name": "SG1_Press",
-        "opcua": "SG1_Press",
-        "modbus": {"ip": "20.0.1.15", "port": 502, "register": 2052, "slave": 1}
-    },
-    {
-        "name": "RC1_PumpFlow",
-        "opcua": "RC1_PumpFlow",
-        "modbus": {"ip": "20.0.1.10", "port": 502, "register": 2052, "slave": 1}
-    }
+    # --- Phase 1: Reactor and control rods ---
+    {"name": "CTRL_RXPowerSetpoint", "opcua": "CTRL_RXPowerSetpoint", "modbus": None},
+    {"name": "CR_PosCmd", "opcua": "CR_PosCmd", "modbus": None},
+    {"name": "CR_Position", "opcua": "CR_Position", "modbus": None},
+    {"name": "CR_SCRAMCmd", "opcua": "CR_SCRAMCmd", "modbus": None},
+    {"name": "CR_SCRAM", "opcua": "CR_SCRAM", "modbus": None},
+    # RX_ReactorPower is supported in ARCADE
+    {"name": "RX_ReactorPower", "opcua": "RX_ReactorPower", "modbus": {"ip": "20.0.1.15", "port": 502, "register": 2056, "slave": 1}},
+    {"name": "RX_MeanCoolTemp", "opcua": "RX_MeanCoolTemp", "modbus": None},
+
+    # --- Phase 1: Pressurizer ---
+    {"name": "CTRL_PZPressSetPoint", "opcua": "CTRL_PZPressSetPoint", "modbus": None},
+    {"name": "PZ_Press", "opcua": "PZ_Press", "modbus": None},
+    {"name": "PZ_Level", "opcua": "PZ_Level", "modbus": None},
+    {"name": "PZ_Temp", "opcua": "PZ_Temp", "modbus": None},
+    {"name": "PZ_MainHeaterPowCmd", "opcua": "PZ_MainHeaterPowCmd", "modbus": None},
+    {"name": "PZ_CL1SprayValveCmd", "opcua": "PZ_CL1SprayValveCmd", "modbus": None},
+
+    # --- Phase 1: Turbine ---
+    {"name": "CTRL_TBSpeedSetpoint", "opcua": "CTRL_TBSpeedSetpoint", "modbus": None},
+    {"name": "TB_Speed", "opcua": "TB_Speed", "modbus": None},
+    {"name": "TB_InSteamPress", "opcua": "TB_InSteamPress", "modbus": None},
+
+    # --- Phase 1: System ---
+    {"name": "INT_SimulationTime", "opcua": "INT_SimulationTime", "modbus": None},
+
+    # --- Phase 2 ---
+    {"name": "RX_TotalReac", "opcua": "RX_TotalReac", "modbus": None},
+    {"name": "RX_FuelTemp", "opcua": "RX_FuelTemp", "modbus": None},
+    {"name": "RX_CladTemp", "opcua": "RX_CladTemp", "modbus": None},
+    {"name": "RX_InCoolTemp", "opcua": "RX_InCoolTemp", "modbus": None},
 ]
 
 # Named presets for known deployments.
@@ -89,18 +105,9 @@ BAUD_RATE = 115200
 class SocketSerial:
     """
     Minimal pyserial-compatible wrapper for socket:// URLs.
-
-    Used as a fallback when pyserial is not installed. Only supports
-    socket:// URLs, and only the .write() and .close() methods.
     """
 
     def __init__(self, url: str) -> None:
-        """
-        Initialize the socket serial connection.
-
-        Args:
-            url: A socket URL in the format "socket://host:port".
-        """
         if not url.startswith("socket://"):
             raise ValueError(f"SocketSerial only supports socket:// URLs, got {url}")
         hostport = url[len("socket://"):]
@@ -109,40 +116,14 @@ class SocketSerial:
         self.sock.connect((host, int(port)))
 
     def write(self, data: bytes) -> int:
-        """
-        Send data over the socket.
-
-        Args:
-            data: The bytes to send.
-
-        Returns:
-            The number of bytes sent.
-        """
         self.sock.sendall(data)
         return len(data)
 
     def close(self) -> None:
-        """
-        Close the socket connection.
-        """
         self.sock.close()
 
 
 def open_serial(url: str, baud: int) -> Any:
-    """
-    Open a serial output, preferring pyserial and falling back to a
-    socket wrapper for socket:// URLs.
-
-    Args:
-        url: Serial device URL (e.g. socket://localhost:5005, COM3).
-        baud: Baud rate.
-
-    Returns:
-        A serial port object with .write() and .close() methods.
-
-    Raises:
-        Exception if neither method can open the target.
-    """
     try:
         import serial
         return serial.serial_for_url(url, baud, timeout=1)
@@ -154,17 +135,6 @@ def open_serial(url: str, baud: int) -> Any:
 
 
 def find_node(node: Any, target_name: str, depth: int = 0) -> Any | None:
-    """
-    Recursively search an OPC UA node tree for a child with the given name.
-
-    Args:
-        node: Node to search from.
-        target_name: Browse name to match (exact, case-sensitive).
-        depth: Recursion depth. Do not set manually.
-
-    Returns:
-        The matching node, or None if not found within the depth limit.
-    """
     if depth > 10:
         return None
     try:
@@ -185,25 +155,7 @@ def find_node(node: Any, target_name: str, depth: int = 0) -> Any | None:
 
 
 def read_modbus_registers(ip: str, port: int, register: int, slave: int, count: int = 2) -> tuple[int, ...]:
-    """
-    Read holding registers from a Modbus TCP device.
-
-    Args:
-        ip: PLC IP address.
-        port: TCP port (usually 502).
-        register: Starting register address.
-        slave: Modbus unit/slave ID.
-        count: Number of 16-bit registers to read.
-
-    Returns:
-        Tuple of register values.
-    """
-    request = struct.pack(
-        ">HHHBBHH",
-        1, 0, 6,
-        slave, 3,
-        register, count,
-    )
+    request = struct.pack(">HHHBBHH", 1, 0, 6, slave, 3, register, count)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(3)
         s.connect((ip, port))
@@ -215,43 +167,17 @@ def read_modbus_registers(ip: str, port: int, register: int, slave: int, count: 
 
 
 def regs_to_float(regs: tuple[int, ...]) -> float:
-    """
-    Combine two 16-bit registers into a 32-bit big-endian float.
-
-    Args:
-        regs: Tuple of two 16-bit register values.
-
-    Returns:
-        Float value.
-    """
     return struct.unpack(">f", struct.pack(">HH", regs[0], regs[1]))[0]
 
 
 class OPCUAReader:
-    """
-    Reads multiple tags from an OPC UA server.
-    """
-
     def __init__(self, url: str, parameters: list[dict[str, Any]]) -> None:
-        """
-        Initialize the OPC UA reader.
-
-        Args:
-            url: The OPC UA server URL.
-            parameters: The list of parameter configuration dictionaries.
-        """
         self.url = url
         self.parameters = parameters
         self.client = None
         self.nodes: list[Any | None] = []
 
     def connect(self) -> None:
-        """
-        Connect to the OPC UA server and resolve all configured nodes.
-
-        Raises:
-            RuntimeError: If the server connection fails.
-        """
         from opcua import Client
         print(f"Connecting to {self.url}...")
         self.client = Client(self.url)
@@ -261,21 +187,13 @@ class OPCUAReader:
         root = self.client.get_root_node()
         for p in self.parameters:
             tag = p["opcua"]
-            print(f"Searching for '{tag}' in the node tree...")
             node = find_node(root, tag)
             if node is None:
                 print(f"  [WARNING] Could not find '{tag}'. Value will be NaN.")
-            else:
-                print(f"  [OK] Found node! NodeID: {node.nodeid}")
             self.nodes.append(node)
+        print(f"Resolved {len([n for n in self.nodes if n is not None])}/{len(self.parameters)} nodes.")
 
     def get_values(self) -> list[float]:
-        """
-        Read the current value for all configured nodes.
-
-        Returns:
-            A list of float values, with NaN for any failed reads.
-        """
         values = []
         for node in self.nodes:
             if node is None:
@@ -288,58 +206,49 @@ class OPCUAReader:
         return values
 
     def close(self) -> None:
-        """
-        Disconnect from the OPC UA server.
-        """
         if self.client is not None:
-            self.client.disconnect()
-            print("Disconnected.")
+            try:
+                self.client.disconnect()
+                print("Disconnected.")
+            except Exception:
+                pass
 
 
 class ModbusReader:
-    """
-    Reads multiple floats from Modbus holding registers.
-    """
-
     def __init__(self, parameters: list[dict[str, Any]]) -> None:
-        """
-        Initialize the Modbus reader.
-
-        Args:
-            parameters: The list of parameter configuration dictionaries.
-        """
         self.parameters = parameters
 
     def connect(self) -> None:
-        """
-        Test the Modbus connection by attempting an initial read.
-        """
         print("Testing Modbus connections...")
-        self.get_values()
+        # Test only the ones that have a modbus dict configured
+        for p in self.parameters:
+            if p.get("modbus"):
+                try:
+                    self._read_single(p)
+                    print(f"  [OK] {p['name']} reachable.")
+                except Exception as e:
+                    print(f"  [WARNING] Could not read {p['name']}: {e}")
         print("Connected successfully!")
 
-    def get_values(self) -> list[float]:
-        """
-        Read the current value for all configured Modbus registers.
+    def _read_single(self, p: dict[str, Any]) -> float:
+        m = p["modbus"]
+        regs = read_modbus_registers(m["ip"], m["port"], m["register"], m["slave"])
+        return regs_to_float(regs)
 
-        Returns:
-            A list of float values, with NaN for any failed reads.
-        """
+    def get_values(self) -> list[float]:
         values = []
         for p in self.parameters:
-            m = p["modbus"]
+            if not p.get("modbus"):
+                values.append(float("nan"))
+                continue
             try:
-                regs = read_modbus_registers(m["ip"], m["port"], m["register"], m["slave"])
-                values.append(regs_to_float(regs))
+                values.append(self._read_single(p))
             except Exception as e:
-                print(f"Error reading {p['name']} from {m['ip']}: {e}")
+                print(f"Error reading {p['name']}: {e}")
                 values.append(float("nan"))
         return values
 
     def close(self) -> None:
-        """
-        Clean up Modbus resources (no-op, as connections are per-read).
-        """
         pass
 
 
@@ -360,7 +269,6 @@ serial_port = None
 try:
     reader.connect()
 
-    # Attempt to open serial output
     if SERIAL_PORT is not None:
         try:
             serial_port = open_serial(SERIAL_PORT, BAUD_RATE)
@@ -370,11 +278,10 @@ try:
             print("Continuing without serial output.")
             serial_port = None
 
-    # Logging
     log_file = open(LOG_FILE, "w", newline="")
     writer = csv.writer(log_file)
     
-    # Create CSV header: timestamp, RX_ReactorPower, SG1_Press, etc.
+    # Create CSV header
     headers = ["timestamp"] + [p["name"] for p in PARAMETERS]
     writer.writerow(headers)
     log_file.flush()
@@ -393,10 +300,9 @@ try:
         writer.writerow([timestamp] + [f"{v:.4f}" for v in values])
         log_file.flush()
 
-        # Serial Write (comma-separated)
+        # Serial Write
         if serial_port is not None:
             try:
-                # Example wire format: "99.9865,6.4712,877.3925\n"
                 serial_line = ",".join(f"{v:.4f}" for v in values) + "\n"
                 serial_port.write(serial_line.encode("ascii"))
             except Exception as e:
