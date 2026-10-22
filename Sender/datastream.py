@@ -1,7 +1,7 @@
 """
-Stream real-time reactor power from ASHERAH or ARCADE to hardware.
+Stream real-time reactor parameters from ASHERAH or ARCADE to hardware.
 
-Reads the reactor power value at 1 Hz, then fans each sample out three
+Reads multiple parameter values at 1 Hz, then fans each sample out three
 ways: to the console, to a CSV log, and to a serial port. The serial
 output can target real hardware (a COM port or device path) or a TCP
 socket for testing against ``virtual_pi.py``.
@@ -16,7 +16,7 @@ Only ``pyserial`` is needed for real hardware serial output. On hosts
 without it, a socket:// target still works via a built-in fallback.
 """
 
-from __future__ import annotations    # <-- new: makes annotations lazy
+from __future__ import annotations
 
 import argparse
 import csv
@@ -24,17 +24,41 @@ import socket
 import struct
 import time
 from datetime import datetime
+from typing import Any
+
+# ==============================================================================
+# CONFIGURATION: Parameters to stream
+# Add, remove, or reorder the dictionaries in this list to change what is
+# extracted from the simulator.
+# ==============================================================================
+PARAMETERS: list[dict[str, Any]] = [
+    {
+        "name": "RX_ReactorPower",
+        "opcua": "RX_ReactorPower",
+        "modbus": {"ip": "20.0.1.15", "port": 502, "register": 2056, "slave": 1}
+    },
+    {
+        "name": "SG1_Press",
+        "opcua": "SG1_Press",
+        "modbus": {"ip": "20.0.1.15", "port": 502, "register": 2052, "slave": 1}
+    },
+    {
+        "name": "RC1_PumpFlow",
+        "opcua": "RC1_PumpFlow",
+        "modbus": {"ip": "20.0.1.10", "port": 502, "register": 2052, "slave": 1}
+    }
+]
 
 # Named presets for known deployments.
-SIM_PRESETS = {
-    "v1":     {"proto": "opcua",  "url": "opc.tcp://localhost:53530/", "tag": "RX_ReactorPower"},
-    "v2":     {"proto": "opcua",  "url": "opc.tcp://10.2.1.10:53530/", "tag": "RX_ReactorPower"},
-    "arcade": {"proto": "modbus", "ip": "20.0.1.15", "port": 502, "register": 2056, "slave": 1},
+SIM_PRESETS: dict[str, dict[str, str]] = {
+    "v1":     {"proto": "opcua",  "url": "opc.tcp://localhost:53530/"},
+    "v2":     {"proto": "opcua",  "url": "opc.tcp://10.2.1.10:53530/"},
+    "arcade": {"proto": "modbus"},
 }
 DEFAULT_SIM = "v1"
 
 parser = argparse.ArgumentParser(
-    description="Stream reactor power to console, CSV, and serial.",
+    description="Stream reactor parameters to console, CSV, and serial.",
 )
 parser.add_argument(
     "--sim",
@@ -52,7 +76,7 @@ args = parser.parse_args()
 preset = SIM_PRESETS[args.sim]
 
 DELAY = 1
-LOG_FILE = "rx_power_log.csv"
+LOG_FILE = "reactor_log.csv"
 
 # Serial output configuration
 #   Set SERIAL_PORT = None to disable serial output entirely
@@ -70,8 +94,13 @@ class SocketSerial:
     socket:// URLs, and only the .write() and .close() methods.
     """
 
-    def __init__(self, url):
-        # Parse "socket://host:port"
+    def __init__(self, url: str) -> None:
+        """
+        Initialize the socket serial connection.
+
+        Args:
+            url: A socket URL in the format "socket://host:port".
+        """
         if not url.startswith("socket://"):
             raise ValueError(f"SocketSerial only supports socket:// URLs, got {url}")
         hostport = url[len("socket://"):]
@@ -79,15 +108,27 @@ class SocketSerial:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.connect((host, int(port)))
 
-    def write(self, data):
+    def write(self, data: bytes) -> int:
+        """
+        Send data over the socket.
+
+        Args:
+            data: The bytes to send.
+
+        Returns:
+            The number of bytes sent.
+        """
         self.sock.sendall(data)
         return len(data)
 
-    def close(self):
+    def close(self) -> None:
+        """
+        Close the socket connection.
+        """
         self.sock.close()
 
 
-def open_serial(url, baud):
+def open_serial(url: str, baud: int) -> Any:
     """
     Open a serial output, preferring pyserial and falling back to a
     socket wrapper for socket:// URLs.
@@ -112,7 +153,7 @@ def open_serial(url, baud):
         raise
 
 
-def find_node(node, target_name: str, depth: int = 0):
+def find_node(node: Any, target_name: str, depth: int = 0) -> Any | None:
     """
     Recursively search an OPC UA node tree for a child with the given name.
 
@@ -143,7 +184,7 @@ def find_node(node, target_name: str, depth: int = 0):
     return None
 
 
-def read_modbus_registers(ip, port, register, slave, count=2):
+def read_modbus_registers(ip: str, port: int, register: int, slave: int, count: int = 2) -> tuple[int, ...]:
     """
     Read holding registers from a Modbus TCP device.
 
@@ -173,7 +214,7 @@ def read_modbus_registers(ip, port, register, slave, count=2):
     return struct.unpack(">" + "H" * count, response[9:9 + 2 * count])
 
 
-def regs_to_float(regs):
+def regs_to_float(regs: tuple[int, ...]) -> float:
     """
     Combine two 16-bit registers into a 32-bit big-endian float.
 
@@ -187,68 +228,130 @@ def regs_to_float(regs):
 
 
 class OPCUAReader:
-    """Reads a single tag from an OPC UA server."""
+    """
+    Reads multiple tags from an OPC UA server.
+    """
 
-    def __init__(self, url, tag):
+    def __init__(self, url: str, parameters: list[dict[str, Any]]) -> None:
+        """
+        Initialize the OPC UA reader.
+
+        Args:
+            url: The OPC UA server URL.
+            parameters: The list of parameter configuration dictionaries.
+        """
         self.url = url
-        self.tag = tag
+        self.parameters = parameters
         self.client = None
-        self.node = None
+        self.nodes: list[Any | None] = []
 
-    def connect(self):
-        # Import here so this module can be loaded on hosts without opcua.
+    def connect(self) -> None:
+        """
+        Connect to the OPC UA server and resolve all configured nodes.
+
+        Raises:
+            RuntimeError: If the server connection fails.
+        """
         from opcua import Client
         print(f"Connecting to {self.url}...")
         self.client = Client(self.url)
         self.client.connect()
         print("Connected successfully!")
-        print(f"Searching for '{self.tag}' in the node tree...")
+        
         root = self.client.get_root_node()
-        self.node = find_node(root, self.tag)
-        if self.node is None:
-            raise RuntimeError(f"Could not find '{self.tag}' in the node tree.")
-        print(f"Found node! NodeID: {self.node.nodeid}")
+        for p in self.parameters:
+            tag = p["opcua"]
+            print(f"Searching for '{tag}' in the node tree...")
+            node = find_node(root, tag)
+            if node is None:
+                print(f"  [WARNING] Could not find '{tag}'. Value will be NaN.")
+            else:
+                print(f"  [OK] Found node! NodeID: {node.nodeid}")
+            self.nodes.append(node)
 
-    def get_value(self):
-        return self.node.get_value()
+    def get_values(self) -> list[float]:
+        """
+        Read the current value for all configured nodes.
 
-    def close(self):
+        Returns:
+            A list of float values, with NaN for any failed reads.
+        """
+        values = []
+        for node in self.nodes:
+            if node is None:
+                values.append(float("nan"))
+            else:
+                try:
+                    values.append(node.get_value())
+                except Exception:
+                    values.append(float("nan"))
+        return values
+
+    def close(self) -> None:
+        """
+        Disconnect from the OPC UA server.
+        """
         if self.client is not None:
             self.client.disconnect()
             print("Disconnected.")
 
 
 class ModbusReader:
-    """Reads a float from a pair of Modbus holding registers."""
+    """
+    Reads multiple floats from Modbus holding registers.
+    """
 
-    def __init__(self, ip, port, register, slave):
-        self.ip = ip
-        self.port = port
-        self.register = register
-        self.slave = slave
+    def __init__(self, parameters: list[dict[str, Any]]) -> None:
+        """
+        Initialize the Modbus reader.
 
-    def connect(self):
-        print(f"Connecting to Modbus PLC {self.ip}:{self.port}, "
-              f"register {self.register}, slave {self.slave}...")
-        self.get_value()
+        Args:
+            parameters: The list of parameter configuration dictionaries.
+        """
+        self.parameters = parameters
+
+    def connect(self) -> None:
+        """
+        Test the Modbus connection by attempting an initial read.
+        """
+        print("Testing Modbus connections...")
+        self.get_values()
         print("Connected successfully!")
 
-    def get_value(self):
-        regs = read_modbus_registers(self.ip, self.port, self.register, self.slave)
-        return regs_to_float(regs)
+    def get_values(self) -> list[float]:
+        """
+        Read the current value for all configured Modbus registers.
 
-    def close(self):
+        Returns:
+            A list of float values, with NaN for any failed reads.
+        """
+        values = []
+        for p in self.parameters:
+            m = p["modbus"]
+            try:
+                regs = read_modbus_registers(m["ip"], m["port"], m["register"], m["slave"])
+                values.append(regs_to_float(regs))
+            except Exception as e:
+                print(f"Error reading {p['name']} from {m['ip']}: {e}")
+                values.append(float("nan"))
+        return values
+
+    def close(self) -> None:
+        """
+        Clean up Modbus resources (no-op, as connections are per-read).
+        """
         pass
 
 
 # Build the reader from the selected preset
+reader: Any
 if preset["proto"] == "opcua":
     url = args.url if args.url else preset["url"]
-    reader = OPCUAReader(url, preset["tag"])
+    reader = OPCUAReader(url, PARAMETERS)
 elif preset["proto"] == "modbus":
     if args.url:
         parser.error("--url is only valid with OPC UA presets.")
-    reader = ModbusReader(preset["ip"], preset["port"], preset["register"], preset["slave"])
+    reader = ModbusReader(PARAMETERS)
 
 log_file = None
 writer = None
@@ -270,21 +373,32 @@ try:
     # Logging
     log_file = open(LOG_FILE, "w", newline="")
     writer = csv.writer(log_file)
-    writer.writerow(["timestamp", "rx_reactor_power_pct"])
+    
+    # Create CSV header: timestamp, RX_ReactorPower, SG1_Press, etc.
+    headers = ["timestamp"] + [p["name"] for p in PARAMETERS]
+    writer.writerow(headers)
     log_file.flush()
     print(f"Logging to {LOG_FILE}")
 
     print(f"Reading values every {DELAY} second{'s' if DELAY != 1 else ''}. Press Ctrl+C to stop.")
     while True:
-        value = reader.get_value()
+        values = reader.get_values()
         timestamp = datetime.now().isoformat(timespec="milliseconds")
-        print(f"RX_ReactorPower = {value:.4f} %")
-        writer.writerow([timestamp, f"{value:.4f}"])
+        
+        # Console Print
+        pretty_vals = ", ".join(f"{p['name']}={v:.4f}" for p, v in zip(PARAMETERS, values))
+        print(f"{timestamp} | {pretty_vals}")
+        
+        # CSV Write
+        writer.writerow([timestamp] + [f"{v:.4f}" for v in values])
         log_file.flush()
 
+        # Serial Write (comma-separated)
         if serial_port is not None:
             try:
-                serial_port.write(f"{value:.4f}\n".encode("ascii"))
+                # Example wire format: "99.9865,6.4712,877.3925\n"
+                serial_line = ",".join(f"{v:.4f}" for v in values) + "\n"
+                serial_port.write(serial_line.encode("ascii"))
             except Exception as e:
                 print(f"Serial write failed: {e}")
                 print("Disabling serial output.")
