@@ -88,27 +88,24 @@ class Root(Tk):
     
     #Establish a connection with sender.py
     def connection(self):
-
         try:
-            #Update Status Value
             self.connection_status = True
             self.start_button.config(state=tk.DISABLED)
             self.end_button.config(state=tk.NORMAL)
 
-            #Establish Serial Connection (USB)
-            self.ser = serial.Serial("COM3", 115200, timeout=1) #Using Windows
-            #self.ser = serial.Serial("/dev/ttyACM0", 115200, timeout=1) #Using Pi
+            # Use a TCP socket instead of a serial port
+            import socket
+            self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.server_sock.bind(("0.0.0.0", 5005))
+            self.server_sock.listen(1)
+            print("GUI listening on port 5005...")
 
-            #Create and Run Serial Thread
-            self.serial_thread = threading.Thread(
-                target=self.read_serial,
-                daemon = True
-            )
+            # We accept the connection inside the thread to avoid freezing the GUI
+            self.serial_thread = threading.Thread(target=self.read_serial, daemon=True)
             self.serial_thread.start()
         except Exception as e:
             messagebox.showinfo("Connection Failed", f"Error: {e}")
-
-            #Reset Status Values
             self.connection_status = False
             self.start_button.config(state=tk.NORMAL)
             self.end_button.config(state=tk.DISABLED)
@@ -116,26 +113,33 @@ class Root(Tk):
 
     #Read lines of serial at a time
     def read_serial(self):
-        while self.connection_status:
-            try:
+        try:
+            # Wait for datastream.py to connect
+            self.conn, addr = self.server_sock.accept()
+            print(f"Sender connected from {addr}")
+            buffer = b""
+            
+            while self.connection_status:
+                data = self.conn.recv(4096)
+                if not data:
+                    break
+                buffer += data
+                
+                while b"\n" in buffer:
+                    line_bytes, buffer = buffer.split(b"\n", 1)
+                    line = line_bytes.decode('ascii').strip()
+                    
+                    if not line:
+                        continue
 
-                #Read a line
-                line = self.ser.readline().decode().strip()
+                    values = []
+                    for i in line.split(","):
+                        values.append(float(i))
 
-                #Skip if nothing received
-                if not line:
-                    continue
-
-                #Store line values
-                values = []
-                for i in line.split(","):
-                    values.append(float(i))
-
-                #Update GUI
-                self.after(0, self.update_values, values)
-
-            except Exception as e:
-                print(f"Error: {e}")
+                    # Update GUI safely from the thread
+                    self.after(0, self.update_values, values)
+        except Exception as e:
+            print(f"Error: {e}")
 
     #Update values in real time periodically
     def update_values(self, values):
@@ -160,15 +164,14 @@ class Root(Tk):
 
     #End a connection with a simulator
     def end_connection(self):
-        
-        #Update Status Value
         self.connection_status = False
         self.start_button.config(state=tk.NORMAL)
         self.end_button.config(state=tk.DISABLED)
 
-        #Close serial connection
-        if hasattr(self, "ser"):
-            self.ser.close()
+        if hasattr(self, "conn"):
+            self.conn.close()
+        if hasattr(self, "server_sock"):
+            self.server_sock.close()
     
 
     #Display the graph of a given value over time
