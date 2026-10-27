@@ -4,6 +4,7 @@ from tkinter import *
 import serial
 import threading
 import tkinter as tk
+from tkinter import messagebox
 
 class Root(Tk):
     def __init__(self):
@@ -88,21 +89,30 @@ class Root(Tk):
     #Establish a connection with sender.py
     def connection(self):
 
-        #Update Status Value
-        self.connection_status = True
-        self.start_button.config(state=tk.DISABLED)
-        self.end_button.config(state=tk.NORMAL)
+        try:
+            #Update Status Value
+            self.connection_status = True
+            self.start_button.config(state=tk.DISABLED)
+            self.end_button.config(state=tk.NORMAL)
 
-        #Establish Serial Connection (USB)
-        self.ser = serial.Serial("COM3", 115200, timeout=1) #Using Windows
-        #self.ser = serial.Serial("/dev/ttyACM0", 115200, timeout=1) #Using Pi
+            #Establish Serial Connection (USB)
+            self.ser = serial.Serial("COM3", 115200, timeout=1) #Using Windows
+            #self.ser = serial.Serial("/dev/ttyACM0", 115200, timeout=1) #Using Pi
 
-        #Create and Run Serial Thread
-        self.serial_thread = threading.Thread(
-            target=self.read_serial,
-            daemon = True
-        )
-        self.serial_thread.start()
+            #Create and Run Serial Thread
+            self.serial_thread = threading.Thread(
+                target=self.read_serial,
+                daemon = True
+            )
+            self.serial_thread.start()
+        except Exception as e:
+            messagebox.showinfo("Connection Failed", f"Error: {e}")
+
+            #Reset Status Values
+            self.connection_status = False
+            self.start_button.config(state=tk.NORMAL)
+            self.end_button.config(state=tk.DISABLED)
+
 
     #Read lines of serial at a time
     def read_serial(self):
