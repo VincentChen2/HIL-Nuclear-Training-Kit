@@ -1,18 +1,18 @@
 #Physcial Reactor Model GUI 
 
 from tkinter import *
-#from sense_hat import SenseHat
-
-#sense = SenseHat()
-
+import serial
+import threading
+import tkinter as tk
 
 class Root(Tk):
     def __init__(self):
         super(Root, self).__init__()
         self.title("Reactor/Turbine/Pressurizer Dashboard")
         self.geometry("800x480")
+        self.connection_status = False
 
-        #Three colums that expand equally
+        #Three columns that expand equally
         for i in range(3):
             self.grid_columnconfigure(i, weight=1)
 
@@ -32,44 +32,138 @@ class Root(Tk):
         self.title.pack()
         self.simulation_time_label = Label(self.title_frame, text="Simulation Time: 00:00:00", font=("Arial", 12))
         self.simulation_time_label.pack()
+        #Buttons
+        self.button_frame = Frame(self.title_frame)
+        self.button_frame.pack()
+        self.start_button = Button(self.button_frame, text="Start Connection", command=self.connection)
+        self.start_button.pack(side="left", padx=5)
+        self.end_button = Button(self.button_frame, text="End Connection", command=self.end_connection)
+        self.end_button.pack(side="left", padx=5)
+        self.end_button.config(state=tk.DISABLED)
 
         #Reactor GUI widgets
-        self.reactor_title = Label(self.reactor_frame, text="Reactor Data", font=("Arial", 14, "bold", "underline"))
+        #Reactor Title
+        self.reactor_title_frame = Frame(self.reactor_frame)
+        self.reactor_title_frame.pack(fill="x")
+        self.reactor_title = Label(self.reactor_title_frame, text="Reactor Data", font=("Arial", 14, "bold", "underline"))
         self.reactor_title.pack()
-        self.cr_postion_label = Label(self.reactor_frame, text="Position: ", font=("Arial", 12))
+        #Reactor Variables
+        self.reactor_variable_frame = Frame(self.reactor_frame)
+        self.reactor_variable_frame.pack(fill="x")
+        self.cr_postion_label = Label(self.reactor_variable_frame, text="Position: ", font=("Arial", 12))
         self.cr_postion_label.pack(anchor="w")
-        self.cr_scram_label = Label(self.reactor_frame, text="SCRAM: ", font=("Arial", 12))
+        self.cr_scram_label = Label(self.reactor_variable_frame, text="SCRAM: ", font=("Arial", 12))
         self.cr_scram_label.pack(anchor="w")
-        self.cr_scram_label = Label(self.reactor_frame, text="Reactor Power: ", font=("Arial", 12))
-        self.cr_scram_label.pack(anchor="w")
+        self.rx_reactorpower_label = Label(self.reactor_variable_frame, text="Reactor Power: ", font=("Arial", 12))
+        self.rx_reactorpower_label.pack(anchor="w")
         
 
         #Turbine GUI widgets
-        self.turbine_title = Label(self.turbine_frame, text="Turbine Data", font=("Arial", 14, "bold", "underline"))
+        #Turbine Title
+        self.turbine_title_frame = Frame(self.turbine_frame)
+        self.turbine_title_frame.pack(fill="x")
+        self.turbine_title = Label(self.turbine_title_frame, text="Turbine Data", font=("Arial", 14, "bold", "underline"))
         self.turbine_title.pack()
-        self.tb_speed_label = Label(self.turbine_frame, text="Speed: ", font=("Arial", 12))
+        #Turbine Variables
+        self.turbine_varible_frame = Frame(self.turbine_frame)
+        self.turbine_varible_frame.pack(fill="x")
+        self.tb_speed_label = Label(self.turbine_varible_frame, text="Speed: ", font=("Arial", 12))
         self.tb_speed_label.pack(anchor="w")
         
         #Pressurizer GUI widgets
-        self.pressurizer_title = Label(self.pressurizer_frame, text="Pressurizer Data", font=("Arial", 14, "bold", "underline"))
+        self.pressurizer_title_frame = Frame(self.pressurizer_frame)
+        self.pressurizer_title_frame.pack(fill="x")
+        self.pressurizer_title = Label(self.pressurizer_title_frame, text="Pressurizer Data", font=("Arial", 14, "bold", "underline"))
         self.pressurizer_title.pack()
-        self.pz_press_label = Label(self.pressurizer_frame, text="Pressure: ", font=("Arial", 12))
+        #Pressurizer Variables
+        self.pressurizer_variable_frame = Frame(self.pressurizer_frame)
+        self.pressurizer_variable_frame.pack(fill="x")
+        self.pz_press_label = Label(self.pressurizer_variable_frame, text="Pressure: ", font=("Arial", 12))
         self.pz_press_label.pack(anchor="w")
-        self.pz_level_label = Label(self.pressurizer_frame, text="Level: ", font=("Arial", 12))
+        self.pz_level_label = Label(self.pressurizer_variable_frame, text="Level: ", font=("Arial", 12))
         self.pz_level_label.pack(anchor="w")
-        self.pz_temp_label = Label(self.pressurizer_frame, text="Temperature: ", font=("Arial", 12))
+        self.pz_temp_label = Label(self.pressurizer_variable_frame, text="Temperature: ", font=("Arial", 12))
         self.pz_temp_label.pack(anchor="w")
-        
-        #self.entry = Entry(self, width=15)
-        #self.entry.grid(row=1, column=1, pady=20)
-        
-        #self.button = Button(self, text="Display", command=self.display)
-        #self.button.grid(row=1, column=2, pady=20, padx=10)
     
-    def display(self):
+    #Establish a connection with sender.py
+    def connection(self):
+
+        #Update Status Value
+        self.connection_status = True
+        self.start_button.config(state=tk.DISABLED)
+        self.end_button.config(state=tk.NORMAL)
+
+        #Establish Serial Connection (USB)
+        self.ser = serial.Serial("COM3", 115200, timeout=1) #Using Windows
+        #self.ser = serial.Serial("/dev/ttyACM0", 115200, timeout=1) #Using Pi
+
+        #Create and Run Serial Thread
+        self.serial_thread = threading.Thread(
+            target=self.read_serial,
+            daemon = True
+        )
+        self.serial_thread.start()
+
+    #Read lines of serial at a time
+    def read_serial(self):
+        while self.connection_status:
+            try:
+
+                #Read a line
+                line = self.ser.readline().decode().strip()
+
+                #Skip if nothing received
+                if not line:
+                    continue
+
+                #Store line values
+                values = []
+                for i in line.split(","):
+                    values.append(float(i))
+
+                #Update GUI
+                self.after(0, self.update_values, values)
+
+            except Exception as e:
+                print(f"Error: {e}")
+
+    #Update values in real time periodically
+    def update_values(self, values):
+
+        #Update Simulation Time
+        self.simulation_time_label.config(text=f"Simulation Time: {values[16]}", font=("Arial", 12))
+
+        #Update Reactor Variables
+        self.cr_postion_label.config(text=f"Position: {values[2]:.2f}", font=("Arial", 12))
+        self.cr_scram_label.config(text=f"SCRAM: {values[4]:.2f}", font=("Arial", 12))
+        self.rx_reactorpower_label.config(text=f"Reactor Power: {values[5]:.2f}", font=("Arial", 12))
+
+        #Update Turbine Variables
+        self.tb_speed_label.config(text=f"Speed: {values[14]:.2f}", font=("Arial", 12))
+
+        #Update Pressurizer Variables
+        self.pz_press_label.config(text=f"Pressure: {values[8]:.2f}", font=("Arial", 12))
+        self.pz_level_label.config(text=f"Level: {values[9]:.2f}", font=("Arial", 12))
+        self.pz_temp_label.config(text=f"Temperature: {values[10]:.2f}", font=("Arial", 12))
+
+    
+
+    #End a connection with a simulator
+    def end_connection(self):
+        
+        #Update Status Value
+        self.connection_status = False
+        self.start_button.config(state=tk.NORMAL)
+        self.end_button.config(state=tk.DISABLED)
+
+        #Close serial connection
+        if hasattr(self, "ser"):
+            self.ser.close()
+    
+
+    #Display the graph of a given value over time
+    def display_graph(self, val_name, val):
         pass
-        #self.input = self.entry.get()
-        #sense.show_letter(self.input[0])
 
 root = Root()
 root.mainloop()
