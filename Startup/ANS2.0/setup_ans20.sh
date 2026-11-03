@@ -2,6 +2,8 @@
 
 set -e
 
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
+
 echo "=================================================="
 echo " 1. Checking Python Dependencies"
 echo "=================================================="
@@ -23,6 +25,8 @@ echo "=================================================="
 cd /ans20/ANS_RTW_V2.0 || { echo "Error: Could not find /ans20/ANS_RTW_V2.0"; exit 1; }
 echo "Running ans_deploy..."
 sudo ./ans_deploy 1 | tee /tmp/ans_deploy.log
+sleep 1
+
 echo "Waiting for deployment to finish..."
 while ! grep -qi "done" /tmp/ans_deploy.log; do
     sleep 2
@@ -35,4 +39,6 @@ echo " 3. Launching Browser Automation"
 echo "=================================================="
 
 sleep 5
-python3 automate_browser.py
+
+echo "Running automation script from: $SCRIPT_DIR"
+python3 "$SCRIPT_DIR/automate_browser.py"
