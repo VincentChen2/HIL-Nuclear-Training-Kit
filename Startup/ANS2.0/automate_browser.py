@@ -42,13 +42,16 @@ def create_driver(private_mode: bool = False) -> webdriver.Firefox:
     options = Options()
     options.binary_location = FIREFOX_BINARY
     
+    # Tells Selenium to ignore self-signed SSL certificates
+    options.accept_insecure_certs = True
+    
     if private_mode:
         options.add_argument("-private")
         
     return webdriver.Firefox(options=options)
 
 
-def navigate_with_retry(driver: webdriver.Firefox, url: str, max_retries: int = 12, delay: int = 5) -> None:
+def navigate_with_retry(driver: webdriver.Firefox, url: str, max_retries: int = 24, delay: int = 5) -> None:
     """
     Attempt to navigate to a URL, retrying if the server is not ready yet.
 
@@ -65,9 +68,12 @@ def navigate_with_retry(driver: webdriver.Firefox, url: str, max_retries: int = 
     for attempt in range(1, max_retries + 1):
         try:
             driver.get(url)
-            # Check if we hit the connection reset error page
-            if "about:neterror" in driver.current_url or "connection" in driver.title.lower():
-                raise WebDriverException("Reached error page")
+            
+            # Check the actual page text for Firefox's connection reset error
+            page_text = driver.page_source.lower()
+            if "pr_connect_reset_error" in page_text or "the connection was reset" in page_text or "unable to connect" in page_text:
+                raise WebDriverException("Reached connection error page")
+                
             print("Page loaded successfully!")
             return
         except WebDriverException:
@@ -155,7 +161,7 @@ def main() -> None:
         if admin_driver:
             admin_driver.quit()
         if student_driver:
-            student_driver.quit()
+            admin_driver.quit()
         print("Browsers closed.")
 
 
