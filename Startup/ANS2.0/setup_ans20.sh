@@ -24,7 +24,7 @@ cd /ans20/ANS_RTW_V2.0 || { echo "Error: Could not find /ans20/ANS_RTW_V2.0"; ex
 echo "Running ans_deploy..."
 sudo ./ans_deploy 1 | tee /tmp/ans_deploy.log
 echo "Waiting for deployment to finish..."
-while ! grep -q "done" /tmp/ans_deploy.log; do
+while ! grep -qi "done" /tmp/ans_deploy.log; do
     sleep 2
 done
 echo "Deployment finished!"
