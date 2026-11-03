@@ -14,6 +14,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import WebDriverException
 
 # Force Selenium Manager to ignore the snap geckodriver if it's broken
 os.environ["SE_SKIP_DRIVER_IN_PATH"] = "true"
@@ -44,10 +45,36 @@ def create_driver(private_mode: bool = False) -> webdriver.Firefox:
     if private_mode:
         options.add_argument("-private")
         
-    # Uncomment the line below if you want the browser to run invisibly in the background
-    # options.add_argument("-headless")
-
     return webdriver.Firefox(options=options)
+
+
+def navigate_with_retry(driver: webdriver.Firefox, url: str, max_retries: int = 12, delay: int = 5) -> None:
+    """
+    Attempt to navigate to a URL, retrying if the server is not ready yet.
+
+    Args:
+        driver: The active WebDriver instance.
+        url: The URL to navigate to.
+        max_retries: Number of times to try before giving up.
+        delay: Seconds to wait between retries.
+        
+    Raises:
+        TimeoutError: If the page cannot be loaded after max_retries.
+    """
+    print(f"Navigating to {url}...")
+    for attempt in range(1, max_retries + 1):
+        try:
+            driver.get(url)
+            # Check if we hit the connection reset error page
+            if "about:neterror" in driver.current_url or "connection" in driver.title.lower():
+                raise WebDriverException("Reached error page")
+            print("Page loaded successfully!")
+            return
+        except WebDriverException:
+            if attempt == max_retries:
+                raise TimeoutError(f"Could not connect to {url} after {max_retries} attempts.")
+            print(f"  [Attempt {attempt}/{max_retries}] Server not ready. Retrying in {delay}s...")
+            time.sleep(delay)
 
 
 def login(driver: webdriver.Firefox, email: str, password: str) -> None:
@@ -87,7 +114,9 @@ def main() -> None:
     try:
         # --- ADMIN VIEW ---
         admin_driver = create_driver(private_mode=False)
-        admin_driver.get(URL)
+        
+        # Wait for the server to finish spinning up
+        navigate_with_retry(admin_driver, URL)
         
         login(admin_driver, ADMIN_EMAIL, ADMIN_PASS)
         
@@ -107,11 +136,12 @@ def main() -> None:
         # --- STUDENT VIEW ---
         print("Opening Student view in a new private window...")
         student_driver = create_driver(private_mode=True)
-        student_driver.get(URL)
+        
+        navigate_with_retry(student_driver, URL)
         
         login(student_driver, STUDENT_EMAIL, STUDENT_PASS)
         
-        print("Student logged in. You can take over from here!")
+        print("\nStudent logged in. You can take over from here!")
         
         # Keep the script running so the browsers stay open
         input("Press Enter in this terminal to close browsers and exit...")
