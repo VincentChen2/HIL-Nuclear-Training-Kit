@@ -15,15 +15,13 @@ echo "=================================================="
 
 if ! python3 -m pip --version &> /dev/null; then
     echo "WARNING: pip is not installed or not in your PATH."
-    echo "You may need to run: sudo apt install python3-pip python3-venv"
 else
     echo "Installing/updating required Python packages..."
-    python3 -m pip install --user pyserial opcua selenium matplotlib || echo "Warning: Package installation failed."
+    python3 -m pip install --user pyserial opcua selenium matplotlib pillow || echo "Warning: Package installation failed."
 fi
 
 if ! python3 -c "import tkinter" &> /dev/null; then
     echo "WARNING: python3-tkinter is not installed. The GUI will fail to launch."
-    echo "You may need to run: sudo apt install python3-tk"
 fi
 
 echo ""
@@ -49,7 +47,9 @@ echo "=================================================="
 
 sleep 5
 echo "Running automation script from: $SCRIPT_DIR"
-python3 "$SCRIPT_DIR/automate_browser.py"
+python3 "$SCRIPT_DIR/automate_browser.py" &
+BROWSER_PID=$!
+sleep 3
 
 echo ""
 echo "=================================================="
@@ -73,6 +73,7 @@ echo "GUI is ready!"
 echo "Starting Datastream ($SIM_ARGS)..."
 python3 "$SCRIPT_DIR/datastream.py" $SIM_ARGS || true
 
-echo "Datastream stopped. Closing GUI..."
+echo "Datastream stopped. Closing GUI and Browsers..."
 kill $GUI_PID 2>/dev/null || true
+kill $BROWSER_PID 2>/dev/null || true
 echo "Done."
