@@ -9,9 +9,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 import datetime as dt
 import numpy as np
-
-
-
+import sys
 
 class Root(Tk):
     def __init__(self):
@@ -19,6 +17,16 @@ class Root(Tk):
         self.title("Reactor/Turbine/Pressurizer Dashboard")
         self.geometry("800x480")
         self.connection_status = False
+
+        #Set up memory arrays
+        self.timestamps_data = []
+        self.position_data = []
+        self.scram_data = []
+        self.reactor_power_data = []
+        self.speed_data = []
+        self.pressure_data = []
+        self.level_data = []
+        self.temperature_data = []
 
         #Three columns that expand equally
         for i in range(3):
@@ -65,7 +73,6 @@ class Root(Tk):
         self.rx_reactorpower_label = Label(self.reactor_variable_frame, text="Reactor Power: ", font=("Arial", 12))
         self.rx_reactorpower_label.pack(anchor="w")
         
-
         #Turbine GUI widgets
         #Turbine Title
         self.turbine_title_frame = Frame(self.turbine_frame)
@@ -117,7 +124,6 @@ class Root(Tk):
             self.start_button.config(state=tk.NORMAL)
             self.end_button.config(state=tk.DISABLED)
 
-
     #Read lines of serial at a time
     def read_serial(self):
         try:
@@ -146,45 +152,37 @@ class Root(Tk):
                     # Update GUI safely from the thread
                     self.after(0, self.update_values, values)
 
-                #Set up memory arrays
-                self.timestamps = []
-                self.position_data = []
-                self.scram_data = []
-                self.reactor_power_data = []
-                self.speed_data = []
-                self.pressure_data = []
-                self.level_data = []
-                self.temperature_data = []
-
         except Exception as e:
             print(f"Error: {e}")
 
     #Update dashboard values in real time periodically
     def update_values(self, values):
+        try:
+            #Update Simulation Time
+            self.simulation_time_label.config(text=f"Simulation Time: {values[16]:.2f}", font=("Arial", 12))
+            self.timestamps_data.append(values[16])
 
-        #Update Simulation Time
-        self.simulation_time_label.config(text=f"Simulation Time: {values[16]}", font=("Arial", 12))
-        self.timestamps_data.append(values[16])
+            #Update Reactor Variables
+            self.cr_postion_label.config(text=f"Position: {values[2]:.2f}", font=("Arial", 12))
+            self.position_data.append(values[2])
+            self.cr_scram_label.config(text=f"SCRAM: {values[4]:.2f}", font=("Arial", 12))
+            self.scram_data.append(values[4])
+            self.rx_reactorpower_label.config(text=f"Reactor Power: {values[5]:.2f}", font=("Arial", 12))
+            self.reactor_power_data.append(values[5])
 
-        #Update Reactor Variables
-        self.cr_postion_label.config(text=f"Position: {values[2]:.2f}", font=("Arial", 12))
-        self.position_data.append(values[2])
-        self.cr_scram_label.config(text=f"SCRAM: {values[4]:.2f}", font=("Arial", 12))
-        self.scram_data.append(values[4])
-        self.rx_reactorpower_label.config(text=f"Reactor Power: {values[5]:.2f}", font=("Arial", 12))
-        self.reactor_power_data.append(values[5])
+            #Update Turbine Variables
+            self.tb_speed_label.config(text=f"Speed: {values[14]:.2f}", font=("Arial", 12))
+            self.speed_data.append(values[14])
 
-        #Update Turbine Variables
-        self.tb_speed_label.config(text=f"Speed: {values[14]:.2f}", font=("Arial", 12))
-        self.speed_data.append(values[14])
-
-        #Update Pressurizer Variables
-        self.pz_press_label.config(text=f"Pressure: {values[8]:.2f}", font=("Arial", 12))
-        self.pressure_data_data.append(values[8])
-        self.pz_level_label.config(text=f"Level: {values[9]:.2f}", font=("Arial", 12))
-        self.level_data.append(values[9])
-        self.pz_temp_label.config(text=f"Temperature: {values[10]:.2f}", font=("Arial", 12))
-        self.temperature_data.append(values[10])
+            #Update Pressurizer Variables
+            self.pz_press_label.config(text=f"Pressure: {values[8]:.2f}", font=("Arial", 12))
+            self.pressure_data.append(values[8])
+            self.pz_level_label.config(text=f"Level: {values[9]:.2f}", font=("Arial", 12))
+            self.level_data.append(values[9])
+            self.pz_temp_label.config(text=f"Temperature: {values[10]:.2f}", font=("Arial", 12))
+            self.temperature_data.append(values[10])
+        except IndexError:
+            print("Received incomplete data line from sender.")
 
     #End a connection with a simulator
     def end_connection(self):
@@ -206,5 +204,10 @@ class Root(Tk):
 
 
 root = Root()
-root.mainloop()
 
+# If the script is launched with --auto, start the server immediately
+if len(sys.argv) > 1 and sys.argv[1] == "--auto":
+    # We use 'after' so it runs 500ms after the mainloop starts
+    root.after(500, root.connection)
+
+root.mainloop()

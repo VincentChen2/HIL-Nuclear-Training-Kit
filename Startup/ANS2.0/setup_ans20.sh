@@ -4,17 +4,26 @@ set -e
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 
+SIM_ARGS="$@"
+if [ -z "$SIM_ARGS" ]; then
+    SIM_ARGS="--sim v2"
+fi
+
 echo "=================================================="
-echo " 1. Checking Python Dependencies"
+echo " 1. Checking Dependencies"
 echo "=================================================="
 
 if ! python3 -m pip --version &> /dev/null; then
     echo "WARNING: pip is not installed or not in your PATH."
     echo "You may need to run: sudo apt install python3-pip python3-venv"
-    echo "Attempting to continue anyway..."
 else
     echo "Installing/updating required Python packages..."
-    python3 -m pip install --user pyserial opcua selenium || echo "Warning: Package installation failed. Script may crash if packages are missing."
+    python3 -m pip install --user pyserial opcua selenium matplotlib || echo "Warning: Package installation failed."
+fi
+
+if ! python3 -c "import tkinter" &> /dev/null; then
+    echo "WARNING: python3-tkinter is not installed. The GUI will fail to launch."
+    echo "You may need to run: sudo apt install python3-tk"
 fi
 
 echo ""
@@ -39,6 +48,31 @@ echo " 3. Launching Browser Automation"
 echo "=================================================="
 
 sleep 5
-
 echo "Running automation script from: $SCRIPT_DIR"
 python3 "$SCRIPT_DIR/automate_browser.py"
+
+echo ""
+echo "=================================================="
+echo " 4. Starting Dashboard and Datastream"
+echo "=================================================="
+
+pkill -f Dashboard_GUI.py 2>/dev/null || true
+pkill -f datastream.py 2>/dev/null || true
+sleep 1
+
+echo "Starting Dashboard GUI in the background..."
+python3 "$SCRIPT_DIR/Dashboard_GUI.py" --auto &
+GUI_PID=$!
+
+echo "Waiting for GUI to bind to port 5005..."
+while ! python3 -c "import socket; s=socket.socket(); s.settimeout(0.5); s.connect(('127.0.0.1', 5005))" 2>/dev/null; do
+    sleep 0.5
+done
+echo "GUI is ready!"
+
+echo "Starting Datastream ($SIM_ARGS)..."
+python3 "$SCRIPT_DIR/datastream.py" $SIM_ARGS || true
+
+echo "Datastream stopped. Closing GUI..."
+kill $GUI_PID 2>/dev/null || true
+echo "Done."
