@@ -132,10 +132,16 @@ def main() -> None:
         
         login(student_driver, STUDENT_EMAIL, STUDENT_PASS)
         
-        print("\nStudent logged in. You can take over from here!")
-        print("Browsers will remain open. Press Ctrl+C in the main terminal to exit everything.")
+        print("\nStudent logged in. Minimizing browsers to save screen space...")
+        
+        try:
+            admin_driver.minimize_window()
+            student_driver.minimize_window()
+        except Exception as e:
+            print(f"Note: Could not minimize windows: {e}")
 
-        # Keep the script (and browsers) alive in the background
+        print("Browsers minimized. Press Ctrl+C in the main terminal to exit everything.")
+
         while True:
             time.sleep(1)
 
