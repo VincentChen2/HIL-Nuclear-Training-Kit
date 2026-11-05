@@ -2,7 +2,8 @@
 Automate the ANS 2.0 Web GUI login sequence.
 
 Launches Firefox using Selenium to automatically log in to the Admin view,
-start the CSOC, and then open a private window to log in to the Student view.
+click the intermediate setup link, start the CSOC, and then open a private 
+window to log in to the Student view.
 """
 
 from __future__ import annotations
@@ -84,7 +85,7 @@ def login(driver: webdriver.Firefox, email: str, password: str) -> None:
     password_field.clear()
     password_field.send_keys(password)
     
-    # 3. Click the Login button (it's an <input> tag with name="btn_login", not a <button>)
+    # 3. Click the Login button (it's an <input> tag with name="btn_login")
     submit_btn = driver.find_element(By.NAME, "btn_login")
     submit_btn.click()
 
@@ -104,13 +105,20 @@ def main() -> None:
         
         login(admin_driver, ADMIN_EMAIL, ADMIN_PASS)
         
-        print("Admin logged in. Waiting for dashboard to load...")
+        print("Admin logged in. Looking for the 'Click Here' link...")
         wait = WebDriverWait(admin_driver, 20)
         
-        # Wait for the 'start csoc' button to be clickable, then click it
-        # Using a broad text match in case the button HTML is complex
+        # 1. Click the "Click Here" link inside the info alert
+        # We use XPath to find an <a> tag that contains the text "Click Here"
+        click_here_link = wait.until(EC.element_to_be_clickable(
+            (By.XPATH, "//a[contains(., 'Click Here')]")
+        ))
+        click_here_link.click()
+        print("Navigated to the CSOC setup page.")
+        
+        # 2. Wait for the 'Start CSOC' button to be clickable, then click it
         start_csoc_btn = wait.until(EC.element_to_be_clickable(
-            (By.XPATH, "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'start csoc')]")
+            (By.XPATH, "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'start csoc')]")
         ))
         start_csoc_btn.click()
         print("Clicked 'Start CSOC'.")
