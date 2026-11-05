@@ -19,7 +19,6 @@ from selenium.common.exceptions import WebDriverException
 # Force Selenium Manager to ignore the snap geckodriver if it's broken
 os.environ["SE_SKIP_DRIVER_IN_PATH"] = "true"
 
-# CHANGED: Using HTTP instead of HTTPS
 URL = "http://asherah.anshar.world/"
 ADMIN_EMAIL = "admin@anshar.world"
 ADMIN_PASS = "password123"
@@ -35,14 +34,8 @@ def create_driver(private_mode: bool = False) -> webdriver.Firefox:
     """
     options = Options()
     options.binary_location = FIREFOX_BINARY
-    
-    # Tells Selenium to ignore self-signed SSL certificates
     options.accept_insecure_certs = True
-    
-    # NEW: Disable Firefox's aggressive HTTPS-only mode
     options.set_preference("dom.security.https_only_mode", False)
-    
-    # NEW: Ignore any system proxy settings that might be breaking the connection
     options.set_preference("network.proxy.type", 0)
     
     if private_mode:
@@ -76,20 +69,23 @@ def navigate_with_retry(driver: webdriver.Firefox, url: str, max_retries: int = 
 
 def login(driver: webdriver.Firefox, email: str, password: str) -> None:
     """
-    Fill out and submit the login form.
+    Fill out and submit the login form based on the specific ANS 2.0 HTML structure.
     """
     print(f"Logging in as {email}...")
     wait = WebDriverWait(driver, 15)
     
-    email_field = wait.until(EC.presence_of_element_located((By.NAME, "email")))
+    # 1. Locate and fill the Email field using the name="txt_email"
+    email_field = wait.until(EC.presence_of_element_located((By.NAME, "txt_email")))
     email_field.clear()
     email_field.send_keys(email)
     
-    password_field = driver.find_element(By.NAME, "password")
+    # 2. Locate and fill the Password field using name="txt_password"
+    password_field = driver.find_element(By.NAME, "txt_password")
     password_field.clear()
     password_field.send_keys(password)
     
-    submit_btn = driver.find_element(By.XPATH, "//button[@type='submit']")
+    # 3. Click the Login button (it's an <input> tag with name="btn_login", not a <button>)
+    submit_btn = driver.find_element(By.NAME, "btn_login")
     submit_btn.click()
 
 
@@ -111,11 +107,15 @@ def main() -> None:
         print("Admin logged in. Waiting for dashboard to load...")
         wait = WebDriverWait(admin_driver, 20)
         
+        # Wait for the 'start csoc' button to be clickable, then click it
+        # Using a broad text match in case the button HTML is complex
         start_csoc_btn = wait.until(EC.element_to_be_clickable(
-            (By.XPATH, "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'start csoc')]")
+            (By.XPATH, "//*[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'start csoc')]")
         ))
         start_csoc_btn.click()
         print("Clicked 'Start CSOC'.")
+        
+        # Give the server a moment to process the start command
         time.sleep(3)
 
         # --- STUDENT VIEW ---
@@ -126,6 +126,8 @@ def main() -> None:
         login(student_driver, STUDENT_EMAIL, STUDENT_PASS)
         
         print("\nStudent logged in. You can take over from here!")
+        
+        # Keep the script running so the browsers stay open
         input("Press Enter in this terminal to close browsers and exit...")
 
     except Exception as e:
