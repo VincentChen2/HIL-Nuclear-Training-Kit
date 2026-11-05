@@ -4,6 +4,8 @@ set -e
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 
+export PYTHONPATH="$HOME/.local/lib/python3.10/site-packages:$PYTHONPATH"
+
 SIM_ARGS="$@"
 if [ -z "$SIM_ARGS" ]; then
     SIM_ARGS="--sim v2"
@@ -17,7 +19,7 @@ if ! python3 -m pip --version &> /dev/null; then
     echo "WARNING: pip is not installed or not in your PATH."
 else
     echo "Installing/updating required Python packages..."
-    python3 -m pip install --user pyserial opcua selenium matplotlib pillow || echo "Warning: Package installation failed."
+    python3 -m pip install --user pyserial opcua selenium matplotlib pillow --force-reinstall || echo "Warning: Package installation failed."
 fi
 
 if ! python3 -c "import tkinter" &> /dev/null; then
