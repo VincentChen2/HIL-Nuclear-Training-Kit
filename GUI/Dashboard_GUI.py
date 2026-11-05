@@ -5,6 +5,13 @@ import serial
 import threading
 import tkinter as tk
 from tkinter import messagebox
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+import datetime as dt
+import numpy as np
+
+
+
 
 class Root(Tk):
     def __init__(self):
@@ -138,29 +145,46 @@ class Root(Tk):
 
                     # Update GUI safely from the thread
                     self.after(0, self.update_values, values)
+
+                #Set up memory arrays
+                self.timestamps = []
+                self.position_data = []
+                self.scram_data = []
+                self.reactor_power_data = []
+                self.speed_data = []
+                self.pressure_data = []
+                self.level_data = []
+                self.temperature_data = []
+
         except Exception as e:
             print(f"Error: {e}")
 
-    #Update values in real time periodically
+    #Update dashboard values in real time periodically
     def update_values(self, values):
 
         #Update Simulation Time
         self.simulation_time_label.config(text=f"Simulation Time: {values[16]}", font=("Arial", 12))
+        self.timestamps_data.append(values[16])
 
         #Update Reactor Variables
         self.cr_postion_label.config(text=f"Position: {values[2]:.2f}", font=("Arial", 12))
+        self.position_data.append(values[2])
         self.cr_scram_label.config(text=f"SCRAM: {values[4]:.2f}", font=("Arial", 12))
+        self.scram_data.append(values[4])
         self.rx_reactorpower_label.config(text=f"Reactor Power: {values[5]:.2f}", font=("Arial", 12))
+        self.reactor_power_data.append(values[5])
 
         #Update Turbine Variables
         self.tb_speed_label.config(text=f"Speed: {values[14]:.2f}", font=("Arial", 12))
+        self.speed_data.append(values[14])
 
         #Update Pressurizer Variables
         self.pz_press_label.config(text=f"Pressure: {values[8]:.2f}", font=("Arial", 12))
+        self.pressure_data_data.append(values[8])
         self.pz_level_label.config(text=f"Level: {values[9]:.2f}", font=("Arial", 12))
+        self.level_data.append(values[9])
         self.pz_temp_label.config(text=f"Temperature: {values[10]:.2f}", font=("Arial", 12))
-
-    
+        self.temperature_data.append(values[10])
 
     #End a connection with a simulator
     def end_connection(self):
@@ -172,11 +196,14 @@ class Root(Tk):
             self.conn.close()
         if hasattr(self, "server_sock"):
             self.server_sock.close()
-    
 
     #Display the graph of a given value over time
-    def display_graph(self, val_name, val):
-        pass
+    def open_graph(self, title, data):
+        popup = Toplevel(self)
+        popup.title(title)
+        popup.geometry("600x400")
+
+
 
 root = Root()
 root.mainloop()
