@@ -15,7 +15,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import WebDriverException
+from selenium.common.exceptions import WebDriverException, TimeoutException
 
 # Force Selenium Manager to ignore the snap geckodriver if it's broken
 os.environ["SE_SKIP_DRIVER_IN_PATH"] = "true"
@@ -23,8 +23,10 @@ os.environ["SE_SKIP_DRIVER_IN_PATH"] = "true"
 URL = "http://asherah.anshar.world/"
 ADMIN_EMAIL = "admin@anshar.world"
 ADMIN_PASS = "password123"
+
+# FIXED: Lowercase 'p' for the student password
 STUDENT_EMAIL = "station01@anshar.world"
-STUDENT_PASS = "Password123"
+STUDENT_PASS = "password123" 
 
 FIREFOX_BINARY = "/snap/firefox/current/usr/lib/firefox/firefox"
 
@@ -40,7 +42,8 @@ def create_driver(private_mode: bool = False) -> webdriver.Firefox:
     options.set_preference("network.proxy.type", 0)
     
     if private_mode:
-        options.add_argument("-private")
+        # FIXED: Use -private-window which is more reliable for the Snap version
+        options.add_argument("-private-window")
         
     return webdriver.Firefox(options=options)
 
@@ -70,7 +73,7 @@ def navigate_with_retry(driver: webdriver.Firefox, url: str, max_retries: int = 
 
 def login(driver: webdriver.Firefox, email: str, password: str) -> None:
     """
-    Fill out and submit the login form based on the specific ANS 2.0 HTML structure.
+    Fill out and submit the login form, then verify success.
     """
     print(f"Logging in as {email}...")
     wait = WebDriverWait(driver, 15)
@@ -85,9 +88,18 @@ def login(driver: webdriver.Firefox, email: str, password: str) -> None:
     password_field.clear()
     password_field.send_keys(password)
     
-    # 3. Click the Login button (it's an <input> tag with name="btn_login")
+    # 3. Click the Login button
     submit_btn = driver.find_element(By.NAME, "btn_login")
     submit_btn.click()
+    
+    # 4. Verify Login Success
+    try:
+        # If login is successful, the page will navigate away, 
+        # and the email field will become "stale" (detached from the DOM).
+        WebDriverWait(driver, 5).until(EC.staleness_of(email_field))
+        print("Login successful.")
+    except TimeoutException:
+        raise RuntimeError(f"Login failed for {email}. Please check the credentials or look at the browser window for an error message.")
 
 
 def main() -> None:
@@ -109,7 +121,6 @@ def main() -> None:
         wait = WebDriverWait(admin_driver, 20)
         
         # 1. Click the "Click Here" link inside the info alert
-        # We use XPath to find an <a> tag that contains the text "Click Here"
         click_here_link = wait.until(EC.element_to_be_clickable(
             (By.XPATH, "//a[contains(., 'Click Here')]")
         ))
@@ -123,8 +134,8 @@ def main() -> None:
         start_csoc_btn.click()
         print("Clicked 'Start CSOC'.")
         
-        # Give the server a moment to process the start command
-        time.sleep(3)
+        # Give the server a moment to process the start command and boot the CSOC
+        time.sleep(5)
 
         # --- STUDENT VIEW ---
         print("Opening Student view in a new private window...")
