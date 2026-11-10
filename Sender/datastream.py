@@ -87,18 +87,17 @@ parser.add_argument(
     default=None,
     help="Override the OPC UA URL (only valid for OPC UA presets).",
 )
+parser.add_argument(
+    "--port",
+    default=None,
+    help="Manually specify serial port (e.g., COM3, /dev/ttyACM0). Defaults to auto-detect.",
+)
 args = parser.parse_args()
 
 preset = SIM_PRESETS[args.sim]
 
 DELAY = 1
 LOG_FILE = "reactor_log.csv"
-
-# Serial output configuration
-#   Set SERIAL_PORT = None to disable serial output entirely
-#   For testing on the VDI, use "socket://localhost:5005"
-#   For real hardware, use a COM port like "COM3" or "/dev/ttyUSB0"
-SERIAL_PORT = "socket://localhost:5005"
 BAUD_RATE = 115200
 
 
@@ -123,14 +122,40 @@ class SocketSerial:
         self.sock.close()
 
 
-def open_serial(url: str, baud: int) -> Any:
+def find_serial_port() -> str | None:
+    """
+    Automatically detect the hardware serial port across Windows, Linux, and macOS.
+    Looks for USB-connected devices (like a Raspberry Pi in gadget mode).
+    """
+    try:
+        from serial.tools import list_ports
+    except ImportError:
+        return None
+
+    ports = list(list_ports.comports())
+    if not ports:
+        return None
+
+    # Look for standard USB serial descriptors
+    for p in ports:
+        desc = p.description.lower()
+        dev = p.device.lower()
+        # Matches "USB Serial Device", "USB ACM", "Raspberry Pi", etc.
+        if "usb" in desc or "acm" in dev or "usbmodem" in dev:
+            return p.device
+
+    # Fallback to the first available port if no obvious USB match
+    return ports[0].device
+
+
+def open_serial(port: str, baud: int) -> Any:
     try:
         import serial
-        return serial.serial_for_url(url, baud, timeout=1)
+        return serial.serial_for_url(port, baud, timeout=1)
     except ImportError:
-        if url.startswith("socket://"):
+        if port.startswith("socket://"):
             print("Note: pyserial not installed, using socket fallback.")
-            return SocketSerial(url)
+            return SocketSerial(port)
         raise
 
 
@@ -220,7 +245,6 @@ class ModbusReader:
 
     def connect(self) -> None:
         print("Testing Modbus connections...")
-        # Test only the ones that have a modbus dict configured
         for p in self.parameters:
             if p.get("modbus"):
                 try:
@@ -269,12 +293,23 @@ serial_port = None
 try:
     reader.connect()
 
-    if SERIAL_PORT is not None:
+    # Determine which port to use
+    target_port = args.port
+    if target_port is None:
+        target_port = find_serial_port()
+        if target_port:
+            print(f"Auto-detected serial port: {target_port}")
+        else:
+            print("No serial port detected automatically. Continuing without serial output.")
+    else:
+        print(f"Using manually specified serial port: {target_port}")
+
+    if target_port is not None:
         try:
-            serial_port = open_serial(SERIAL_PORT, BAUD_RATE)
-            print(f"Serial output open on {SERIAL_PORT} at {BAUD_RATE} baud")
+            serial_port = open_serial(target_port, BAUD_RATE)
+            print(f"Serial output open on {target_port} at {BAUD_RATE} baud")
         except Exception as e:
-            print(f"Warning: could not open serial port {SERIAL_PORT}: {e}")
+            print(f"Warning: could not open serial port {target_port}: {e}")
             print("Continuing without serial output.")
             serial_port = None
 

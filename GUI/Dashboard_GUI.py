@@ -272,13 +272,10 @@ class Root(Tk):
             self.start_button.config(state=tk.DISABLED)
             self.end_button.config(state=tk.NORMAL)
 
-            # Use a TCP socket instead of a serial port
-            import socket
-            self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self.server_sock.bind(("0.0.0.0", 5005))
-            self.server_sock.listen(1)
-            print("GUI listening on port 5005...")
+            # Use a physical Serial connection instead of a TCP socket
+            # NOTE: On Pi Zero 2 W via USB, this is usually "/dev/ttyACM0"
+            self.ser = serial.Serial("/dev/ttyACM0", 115200, timeout=1)
+            print("GUI connected to serial port /dev/ttyACM0")
 
             # We accept the connection inside the thread to avoid freezing the GUI
             self.serial_thread = threading.Thread(target=self.read_serial, daemon=True)
@@ -293,45 +290,19 @@ class Root(Tk):
     #Read lines of serial at a time
     def read_serial(self):
         try:
-            # Outer loop handles multiple sequential connections
             while self.connection_status:
-                try:
-                    # Wait for datastream.py to connect
-                    self.conn, addr = self.server_sock.accept()
-                    print(f"Sender connected from {addr}")
-                except Exception:
-                    if not self.connection_status:
-                        break
+                # Read a line directly from the serial buffer
+                line = self.ser.readline().decode('ascii').strip()
+                
+                if not line:
                     continue
 
-                buffer = b""
-                
-                # Inner loop handles data from the current connection
-                while self.connection_status:
-                    try:
-                        data = self.conn.recv(4096)
-                    except Exception:
-                        break
+                values = []
+                for i in line.split(","):
+                    values.append(float(i))
 
-                    if not data:
-                        print("Sender disconnected. Waiting for new connection...")
-                        break # Break inner loop, go back to accept()
-                        
-                    buffer += data
-                    
-                    while b"\n" in buffer:
-                        line_bytes, buffer = buffer.split(b"\n", 1)
-                        line = line_bytes.decode('ascii').strip()
-                        
-                        if not line:
-                            continue
-
-                        values = []
-                        for i in line.split(","):
-                            values.append(float(i))
-
-                        # Update GUI safely from the thread
-                        self.after(0, self.update_values, values)
+                # Update GUI safely from the thread
+                self.after(0, self.update_values, values)
 
         except Exception as e:
             print(f"Error in read_serial thread: {e}")
@@ -379,10 +350,8 @@ class Root(Tk):
         self.start_button.config(state=tk.NORMAL)
         self.end_button.config(state=tk.DISABLED)
 
-        if hasattr(self, "conn"):
-            self.conn.close()
-        if hasattr(self, "server_sock"):
-            self.server_sock.close()
+        if hasattr(self, "ser") and self.ser.is_open:
+            self.ser.close()
 
     #Display the graph of a given value over time
     def open_graph(self, title_name, data_name, data):
@@ -456,10 +425,8 @@ class Root(Tk):
                 pass
 
         #Close any network connections
-        if hasattr(self, "conn"):
-            self.conn.close()
-        if hasattr(self, "server_sock"):
-            self.server_sock.close()
+        if hasattr(self, "ser") and self.ser.is_open:
+            self.ser.close()
 
         self.destroy()
 
