@@ -1,0 +1,795 @@
+#!/bin/sh
+# This script was generated using Makeself 2.7.1
+# The license covering this archive and its contents, if any, is wholly independent of the Makeself license (GPL)
+
+ORIG_UMASK=`umask`
+if test "n" = n; then
+    umask 077
+fi
+
+CRCsum="2515016924"
+MD5="61418e9c47955706d96fea52b3db0f7e"
+SHA="0000000000000000000000000000000000000000000000000000000000000000"
+SIGNATURE=""
+TMPROOT=${TMPDIR:=/tmp}
+USER_PWD="$PWD"
+export USER_PWD
+ARCHIVE_DIR=`dirname "$0"`
+export ARCHIVE_DIR
+ARCHIVE_NAME=`basename "$0"`
+export ARCHIVE_NAME
+
+label="ANS 2.0 Auto-Launcher"
+script="./setup_ans20.sh"
+scriptargs=""
+cleanup_script=""
+licensetxt=""
+helpheader=""
+preextract=""
+targetdir="tmp"
+filesizes="10496"
+totalsize="10496"
+keep="n"
+nooverwrite="n"
+quiet="n"
+accept="n"
+nodiskspace="n"
+export_conf="n"
+decrypt_cmd=""
+skip="761"
+
+print_cmd_arg=""
+if type printf > /dev/null; then
+    print_cmd="printf"
+elif test -x /usr/ucb/echo; then
+    print_cmd="/usr/ucb/echo"
+else
+    print_cmd="echo"
+fi
+
+if test -d /usr/xpg4/bin; then
+    PATH=/usr/xpg4/bin:$PATH
+    export PATH
+fi
+
+if test -d /usr/sfw/bin; then
+    PATH=$PATH:/usr/sfw/bin
+    export PATH
+fi
+
+unset CDPATH
+
+MS_Printf()
+{
+    $print_cmd $print_cmd_arg "$1"
+}
+
+MS_PrintLicense()
+{
+  PAGER=${PAGER:=more}
+  if test x"$licensetxt" != x; then
+    PAGER_PATH=`exec <&- 2>&-; which $PAGER || command -v $PAGER || type $PAGER`
+    if test -x "$PAGER_PATH" && test x"$accept" != xy; then
+      if ! echo "$licensetxt" | $PAGER -e; then
+        echo "$licensetxt" | $PAGER
+      fi
+    else
+      echo "$licensetxt"
+    fi
+    if test x"$accept" != xy; then
+      while true
+      do
+        MS_Printf "Please type y to accept, n otherwise: "
+        read yn
+        if test x"$yn" = xn; then
+          keep=n
+          eval $finish; exit 1
+          break;
+        elif test x"$yn" = xy; then
+          break;
+        fi
+      done
+    fi
+  fi
+}
+
+MS_diskspace()
+{
+	(
+	df -k "$1" | tail -1 | awk '{ if ($4 ~ /%/) {print $3} else {print $4} }'
+	)
+}
+
+MS_dd()
+{
+    blocks=`expr $3 / 1024`
+    bytes=`expr $3 % 1024`
+    # Test for ibs, obs and conv feature
+    if dd if=/dev/zero of=/dev/null count=1 ibs=512 obs=512 conv=sync 2> /dev/null; then
+        dd if="$1" ibs=$2 skip=1 obs=1024 conv=sync 2> /dev/null | \
+        { test $blocks -gt 0 && dd ibs=1024 obs=1024 count=$blocks ; \
+          test $bytes  -gt 0 && dd ibs=1 obs=1024 count=$bytes ; } 2> /dev/null
+    else
+        dd if="$1" bs=$2 skip=1 2> /dev/null
+    fi
+}
+
+MS_dd_Progress()
+{
+    if test x"$noprogress" = xy; then
+        MS_dd "$@"
+        return $?
+    fi
+    file="$1"
+    offset=$2
+    length=$3
+    pos=0
+    bsize=4194304
+    while test $bsize -gt $length; do
+        bsize=`expr $bsize / 4`
+    done
+    blocks=`expr $length / $bsize`
+    bytes=`expr $length % $bsize`
+    (
+        dd ibs=$offset skip=1 count=0 2>/dev/null
+        pos=`expr $pos \+ $bsize`
+        MS_Printf "     0%% " 1>&2
+        if test $blocks -gt 0; then
+            while test $pos -le $length; do
+                dd bs=$bsize count=1 2>/dev/null
+                pcent=`expr $length / 100`
+                pcent=`expr $pos / $pcent`
+                if test $pcent -lt 100; then
+                    MS_Printf "\b\b\b\b\b\b\b" 1>&2
+                    if test $pcent -lt 10; then
+                        MS_Printf "    $pcent%% " 1>&2
+                    else
+                        MS_Printf "   $pcent%% " 1>&2
+                    fi
+                fi
+                pos=`expr $pos \+ $bsize`
+            done
+        fi
+        if test $bytes -gt 0; then
+            dd bs=$bytes count=1 2>/dev/null
+        fi
+        MS_Printf "\b\b\b\b\b\b\b" 1>&2
+        MS_Printf " 100%%  " 1>&2
+    ) < "$file"
+}
+
+MS_Help()
+{
+    cat << EOH >&2
+Makeself version 2.7.1
+ 1) Getting help or info about $0 :
+  $0 --help   Print this message
+  $0 --info   Print embedded info : title, default target directory, embedded script ...
+  $0 --lsm    Print embedded lsm entry (or no LSM)
+  $0 --list   Print the list of files in the archive
+  $0 --check  Checks integrity of the archive
+  $0 --verify-sig key Verify signature against a provided key id
+  $0 --show-preextract Print pre-extraction script
+
+ 2) Running $0 :
+  $0 [options] [--] [additional arguments to embedded script]
+  with following options (in that order)
+  --confirm             Ask before running embedded script
+  --quiet               Do not print anything except error messages
+  --accept              Accept the license
+  --noexec              Do not run embedded script (implies --noexec-cleanup)
+  --noexec-cleanup      Do not run embedded cleanup script
+  --keep                Do not erase target directory after running
+                        the embedded script
+  --noprogress          Do not show the progress during the decompression
+  --nox11               Do not spawn an xterm
+  --nochown             Do not give the target folder to the current user
+  --chown               Give the target folder to the current user recursively
+  --nodiskspace         Do not check for available disk space
+  --target dir          Extract directly to a target directory (absolute or relative)
+                        This directory may undergo recursive chown (see --nochown).
+  --tar arg1 [arg2 ...] Access the contents of the archive through the tar command
+  --ssl-pass-src src    Use the given src as the source of password to decrypt the data
+                        using OpenSSL. See "PASS PHRASE ARGUMENTS" in man openssl.
+                        Default is to prompt the user to enter decryption password
+                        on the current terminal.
+  --cleanup-args args   Arguments to the cleanup script. Wrap in quotes to provide
+                        multiple arguments.
+  --                    Following arguments will be passed to the embedded script${helpheader}
+
+  ENVIRONMENT
+      SETUP_NOCHECK
+          If set to 1, then checksum validation will be skipped.
+EOH
+}
+
+MS_Verify_Sig()
+{
+    GPG_PATH=`exec <&- 2>&-; which gpg || command -v gpg || type gpg`
+    MKTEMP_PATH=`exec <&- 2>&-; which mktemp || command -v mktemp || type mktemp`
+    test -x "$GPG_PATH" || GPG_PATH=`exec <&- 2>&-; which gpg || command -v gpg || type gpg`
+    test -x "$MKTEMP_PATH" || MKTEMP_PATH=`exec <&- 2>&-; which mktemp || command -v mktemp || type mktemp`
+	offset=`head -n "$skip" "$1" | wc -c | sed "s/ //g"`
+    temp_sig=`mktemp -t XXXXX`
+    echo $SIGNATURE | base64 --decode > "$temp_sig"
+    gpg_output=`MS_dd "$1" $offset $totalsize | LC_ALL=C "$GPG_PATH" --verify "$temp_sig" - 2>&1`
+    gpg_res=$?
+    rm -f "$temp_sig"
+    if test $gpg_res -eq 0 && test `echo $gpg_output | grep -c Good` -eq 1; then
+        if test `echo $gpg_output | grep -c $sig_key` -eq 1; then
+            test x"$quiet" = xn && echo "GPG signature is good" >&2
+        else
+            echo "GPG Signature key does not match" >&2
+            exit 2
+        fi
+    else
+        test x"$quiet" = xn && echo "GPG signature failed to verify" >&2
+        exit 2
+    fi
+}
+
+MS_Check()
+{
+    OLD_PATH="$PATH"
+    PATH=${GUESS_MD5_PATH:-"$OLD_PATH:/bin:/usr/bin:/sbin:/usr/local/ssl/bin:/usr/local/bin:/opt/openssl/bin"}
+	MD5_ARG=""
+    MD5_PATH=`exec <&- 2>&-; which md5sum || command -v md5sum || type md5sum`
+    test -x "$MD5_PATH" || MD5_PATH=`exec <&- 2>&-; which md5 || command -v md5 || type md5`
+    test -x "$MD5_PATH" || MD5_PATH=`exec <&- 2>&-; which digest || command -v digest || type digest`
+    PATH="$OLD_PATH"
+
+    SHA_PATH=`exec <&- 2>&-; which shasum || command -v shasum || type shasum`
+    test -x "$SHA_PATH" || SHA_PATH=`exec <&- 2>&-; which sha256sum || command -v sha256sum || type sha256sum`
+
+    if test x"$quiet" = xn; then
+		MS_Printf "Verifying archive integrity..."
+    fi
+    offset=`head -n "$skip" "$1" | wc -c | sed "s/ //g"`
+    fsize=`cat "$1" | wc -c | sed "s/ //g"`
+    if test $totalsize -ne `expr $fsize - $offset`; then
+        echo " Unexpected archive size." >&2
+        exit 2
+    fi
+    verb=$2
+    i=1
+    for s in $filesizes
+    do
+		crc=`echo $CRCsum | cut -d" " -f$i`
+		if test -x "$SHA_PATH"; then
+			if test x"`basename $SHA_PATH`" = xshasum; then
+				SHA_ARG="-a 256"
+			fi
+			sha=`echo $SHA | cut -d" " -f$i`
+			if test x"$sha" = x0000000000000000000000000000000000000000000000000000000000000000; then
+				test x"$verb" = xy && echo " $1 does not contain an embedded SHA256 checksum." >&2
+			else
+				shasum=`MS_dd_Progress "$1" $offset $s | eval "$SHA_PATH $SHA_ARG" | cut -b-64`;
+				if test x"$shasum" != x"$sha"; then
+					echo "Error in SHA256 checksums: $shasum is different from $sha" >&2
+					exit 2
+				elif test x"$quiet" = xn; then
+					MS_Printf " SHA256 checksums are OK."
+				fi
+				crc="0000000000";
+			fi
+		fi
+		if test -x "$MD5_PATH"; then
+			if test x"`basename $MD5_PATH`" = xdigest; then
+				MD5_ARG="-a md5"
+			fi
+			md5=`echo $MD5 | cut -d" " -f$i`
+			if test x"$md5" = x00000000000000000000000000000000; then
+				test x"$verb" = xy && echo " $1 does not contain an embedded MD5 checksum." >&2
+			else
+				md5sum=`MS_dd_Progress "$1" $offset $s | eval "$MD5_PATH $MD5_ARG" | cut -b-32`;
+				if test x"$md5sum" != x"$md5"; then
+					echo "Error in MD5 checksums: $md5sum is different from $md5" >&2
+					exit 2
+				elif test x"$quiet" = xn; then
+					MS_Printf " MD5 checksums are OK."
+				fi
+				crc="0000000000"; verb=n
+			fi
+		fi
+		if test x"$crc" = x0000000000; then
+			test x"$verb" = xy && echo " $1 does not contain a CRC checksum." >&2
+		else
+			sum1=`MS_dd_Progress "$1" $offset $s | CMD_ENV=xpg4 cksum | awk '{print $1}'`
+			if test x"$sum1" != x"$crc"; then
+				echo "Error in checksums: $sum1 is different from $crc" >&2
+				exit 2
+			elif test x"$quiet" = xn; then
+				MS_Printf " CRC checksums are OK."
+			fi
+		fi
+		i=`expr $i + 1`
+		offset=`expr $offset + $s`
+    done
+    if test x"$quiet" = xn; then
+		echo " All good."
+    fi
+}
+
+MS_Preextract()
+{
+    if test -z "$preextract"; then
+        return
+    elif test x"$verbose" = xy; then
+        MS_Printf "About to run pre-extraction script ... Proceed ? [Y/n] "
+        read yn
+        if test x"$yn" = xn; then
+            eval $finish; exit 1
+        fi
+    fi
+
+    prescript=`mktemp "$tmpdir/XXXXXX"`
+    echo "$preextract" | base64 -d > "$prescript"
+    chmod a+x "$prescript"
+
+    prescript_basename=$(basename "$prescript")
+    (cd "$tmpdir"; eval "\"./$prescript_basename\" $scriptargs \"\$@\""); res=$?
+
+    rm -f "$prescript"
+    if test $res -ne 0; then
+        echo "Pre-extraction script returned an error code ($res)" >&2
+        eval $finish; exit 1
+    fi
+}
+
+MS_Decompress()
+{
+    if test x"$decrypt_cmd" != x""; then
+        { eval "$decrypt_cmd" || echo " ... Decryption failed." >&2; } | eval "gzip -cd"
+    else
+        eval "gzip -cd"
+    fi
+    
+    if test $? -ne 0; then
+        echo " ... Decompression failed." >&2
+    fi
+}
+
+UnTAR()
+{
+    if test x"$quiet" = xn; then
+		tar $1vf -  2>&1 || { echo " ... Extraction failed." >&2; kill -15 $$; }
+    else
+		tar $1f -  2>&1 || { echo Extraction failed. >&2; kill -15 $$; }
+    fi
+}
+
+MS_exec_cleanup() {
+    if test x"$cleanup" = xy && test x"$cleanup_script" != x""; then
+        cleanup=n
+        cd "$tmpdir"
+        eval "\"$cleanup_script\" $scriptargs $cleanupargs"
+    fi
+}
+
+MS_cleanup()
+{
+    echo 'Signal caught, cleaning up' >&2
+    MS_exec_cleanup
+    cd "$TMPROOT"
+    rm -rf "$tmpdir"
+    eval $finish; exit 15
+}
+
+finish=true
+xterm_loop=
+noprogress=n
+nox11=n
+copy=none
+ownership=n
+verbose=n
+cleanup=y
+cleanupargs=
+sig_key=
+
+initargs="$@"
+
+while true
+do
+    case "$1" in
+    -h | --help)
+	MS_Help
+	exit 0
+	;;
+    -q | --quiet)
+	quiet=y
+	noprogress=y
+	shift
+	;;
+	--accept)
+	accept=y
+	shift
+	;;
+    --info)
+	echo Identification: "$label"
+	echo Target directory: "$targetdir"
+	echo Uncompressed size: 44 KB
+	echo Compression: gzip
+	if test x"n" != x""; then
+	    echo Encryption: n
+	fi
+	echo Date of packaging: Tue Nov 10 11:49:34 EST 2026
+	echo Built with Makeself version 2.7.1
+	echo Build command was: "/opt/homebrew/bin/makeself \\
+    \"./tmp\" \\
+    \"./ANS_Launcher.run\" \\
+    \"ANS 2.0 Auto-Launcher\" \\
+    \"./setup_ans20.sh\""
+	if test x"$script" != x; then
+	    echo Script run after extraction:
+	    echo "    " $script $scriptargs
+	fi
+	if test x"" = xcopy; then
+		echo "Archive will copy itself to a temporary location"
+	fi
+	if test x"n" = xy; then
+		echo "Root permissions required for extraction"
+	fi
+	if test x"n" = xy; then
+	    echo "directory $targetdir is permanent"
+	else
+	    echo "$targetdir will be removed after extraction"
+	fi
+	exit 0
+	;;
+    --dumpconf)
+	echo LABEL=\"$label\"
+	echo SCRIPT=\"$script\"
+	echo SCRIPTARGS=\"$scriptargs\"
+    echo CLEANUPSCRIPT=\"$cleanup_script\"
+	echo archdirname=\"tmp\"
+	echo KEEP=n
+	echo NOOVERWRITE=n
+	echo COMPRESS=gzip
+	echo filesizes=\"$filesizes\"
+    echo totalsize=\"$totalsize\"
+	echo CRCsum=\"$CRCsum\"
+	echo MD5sum=\"$MD5sum\"
+	echo SHAsum=\"$SHAsum\"
+	echo SKIP=\"$skip\"
+	exit 0
+	;;
+    --lsm)
+cat << EOLSM
+No LSM.
+EOLSM
+	exit 0
+	;;
+    --list)
+	echo Target directory: $targetdir
+	offset=`head -n "$skip" "$0" | wc -c | sed "s/ //g"`
+	for s in $filesizes
+	do
+	    MS_dd "$0" $offset $s | MS_Decompress | UnTAR t
+	    offset=`expr $offset + $s`
+	done
+	exit 0
+	;;
+	--tar)
+	offset=`head -n "$skip" "$0" | wc -c | sed "s/ //g"`
+	arg1="$2"
+    shift 2 || { MS_Help; exit 1; }
+	for s in $filesizes
+	do
+	    MS_dd "$0" $offset $s | MS_Decompress | tar "$arg1" - "$@"
+	    offset=`expr $offset + $s`
+	done
+	exit 0
+	;;
+    --check)
+	MS_Check "$0" y
+	exit 0
+	;;
+    --verify-sig)
+    sig_key="$2"
+    shift 2 || { MS_Help; exit 1; }
+    MS_Verify_Sig "$0"
+    ;;
+    --show-preextract)
+    if test -z "$preextract"; then
+        echo "Pre-extraction script is not provided." >&2
+        exit 1
+    fi
+    echo "$preextract" | base64 -d
+    exit 0
+    ;;
+    --confirm)
+	verbose=y
+	shift
+	;;
+	--noexec)
+	script=""
+    cleanup_script=""
+    preextract=""
+	shift
+	;;
+    --noexec-cleanup)
+    cleanup_script=""
+    shift
+    ;;
+    --keep)
+	keep=y
+	shift
+	;;
+    --target)
+	keep=y
+	targetdir="${2:-.}"
+    shift 2 || { MS_Help; exit 1; }
+	;;
+    --noprogress)
+	noprogress=y
+	shift
+	;;
+    --nox11)
+	nox11=y
+	shift
+	;;
+    --nochown)
+	ownership=n
+	shift
+	;;
+    --chown)
+        ownership=y
+        shift
+        ;;
+    --nodiskspace)
+	nodiskspace=y
+	shift
+	;;
+    --xwin)
+	if test "n" = n; then
+		finish="echo Press Return to close this window...; read junk"
+	fi
+	xterm_loop=1
+	shift
+	;;
+    --phase2)
+	copy=phase2
+	shift
+	;;
+	--ssl-pass-src)
+	if test x"n" != x"openssl"; then
+	    echo "Invalid option --ssl-pass-src: $0 was not encrypted with OpenSSL!" >&2
+	    exit 1
+	fi
+	decrypt_cmd="$decrypt_cmd -pass $2"
+    shift 2 || { MS_Help; exit 1; }
+	;;
+    --cleanup-args)
+    cleanupargs="$2"
+    shift 2 || { MS_Help; exit 1; }
+    ;;
+    --)
+	shift
+	break ;;
+    -*)
+	echo Unrecognized flag : "$1" >&2
+	MS_Help
+	exit 1
+	;;
+    *)
+	break ;;
+    esac
+done
+
+if test x"$quiet" = xy -a x"$verbose" = xy; then
+	echo Cannot be verbose and quiet at the same time. >&2
+	exit 1
+fi
+
+if test x"n" = xy -a `id -u` -ne 0; then
+	echo "Administrative privileges required for this archive (use su or sudo)" >&2
+	exit 1	
+fi
+
+if test x"$copy" \!= xphase2; then
+    MS_PrintLicense
+fi
+
+case "$copy" in
+copy)
+    tmpdir="$TMPROOT"/makeself.$RANDOM.`date +"%y%m%d%H%M%S"`.$$
+    mkdir "$tmpdir" || {
+	echo "Could not create temporary directory $tmpdir" >&2
+	exit 1
+    }
+    SCRIPT_COPY="$tmpdir/makeself"
+    echo "Copying to a temporary location..." >&2
+    cp "$0" "$SCRIPT_COPY"
+    chmod +x "$SCRIPT_COPY"
+    cd "$TMPROOT"
+    export USER_PWD="$tmpdir"
+    exec "$SCRIPT_COPY" --phase2 -- $initargs
+    ;;
+phase2)
+    finish="$finish ; rm -rf `dirname $0`"
+    ;;
+esac
+
+if test x"$nox11" = xn; then
+    if test -t 1; then  # Do we have a terminal on stdout?
+	:
+    else
+        if test x"$DISPLAY" != x -a x"$xterm_loop" = x; then  # No, but do we have X?
+            if xset q > /dev/null 2>&1; then # Check for valid DISPLAY variable
+                GUESS_XTERMS="xterm gnome-terminal rxvt dtterm eterm Eterm xfce4-terminal lxterminal kvt konsole aterm terminology"
+                for a in $GUESS_XTERMS; do
+                    if type $a >/dev/null 2>&1; then
+                        XTERM=$a
+                        break
+                    fi
+                done
+                chmod a+x $0 || echo Please add execution rights on $0 >&2
+                if test `echo "$0" | cut -c1` = "/"; then # Spawn a terminal!
+                    exec $XTERM -e "$0 --xwin $initargs"
+                else
+                    exec $XTERM -e "./$0 --xwin $initargs"
+                fi
+            fi
+        fi
+    fi
+fi
+
+if test x"$targetdir" = x.; then
+    tmpdir="."
+else
+    if test x"$keep" = xy; then
+	if test x"$nooverwrite" = xy && test -d "$targetdir"; then
+            echo "Target directory $targetdir already exists, aborting." >&2
+            exit 1
+	fi
+	if test x"$quiet" = xn; then
+	    echo "Creating directory $targetdir"
+	fi
+	tmpdir="$targetdir"
+	dashp="-p"
+    else
+	tmpdir="$TMPROOT/selfgz$$$RANDOM"
+	dashp=""
+    fi
+    mkdir $dashp "$tmpdir" || {
+	echo 'Cannot create target directory' $tmpdir >&2
+	echo 'You should try option --target dir' >&2
+	eval $finish
+	exit 1
+    }
+fi
+
+location="`pwd`"
+if test x"$SETUP_NOCHECK" != x1; then
+    MS_Check "$0"
+fi
+offset=`head -n "$skip" "$0" | wc -c | sed "s/ //g"`
+
+MS_Preextract "$@"
+
+if test x"$verbose" = xy; then
+	MS_Printf "About to extract 44 KB in $tmpdir ... Proceed ? [Y/n] "
+	read yn
+	if test x"$yn" = xn; then
+		eval $finish; exit 1
+	fi
+fi
+
+if test x"$quiet" = xn; then
+    # Decrypting with openssl will ask for password,
+    # the prompt needs to start on new line
+	if test x"n" = x"openssl"; then
+	    echo "Decrypting and uncompressing $label..."
+	else
+        MS_Printf "Uncompressing $label"
+	fi
+fi
+res=3
+if test x"$keep" = xn; then
+    trap MS_cleanup 1 2 3 15
+fi
+
+if test x"$nodiskspace" = xn; then
+    leftspace=`MS_diskspace "$tmpdir"`
+    if test -n "$leftspace"; then
+        if test "$leftspace" -lt 44; then
+            echo
+            echo "Not enough space left in "`dirname $tmpdir`" ($leftspace KB) to decompress $0 (44 KB)" >&2
+            echo "Use --nodiskspace option to skip this check and proceed anyway" >&2
+            if test x"$keep" = xn; then
+                echo "Consider setting TMPDIR to a directory with more free space."
+            fi
+            eval $finish; exit 1
+        fi
+    fi
+fi
+
+for s in $filesizes
+do
+    if MS_dd_Progress "$0" $offset $s | MS_Decompress | ( cd "$tmpdir"; umask $ORIG_UMASK ; UnTAR xp ) 1>/dev/null; then
+		if test x"$ownership" = xy; then
+			(cd "$tmpdir"; chown -R `id -u` .;  chgrp -R `id -g` .)
+		fi
+    else
+		echo >&2
+		echo "Unable to decompress $0" >&2
+		eval $finish; exit 1
+    fi
+    offset=`expr $offset + $s`
+done
+if test x"$quiet" = xn; then
+	echo
+fi
+
+cd "$tmpdir"
+res=0
+if test x"$script" != x; then
+    if test x"$export_conf" = x"y"; then
+        MS_BUNDLE="$0"
+        MS_LABEL="$label"
+        MS_SCRIPT="$script"
+        MS_SCRIPTARGS="$scriptargs"
+        MS_ARCHDIRNAME="$archdirname"
+        MS_KEEP="$KEEP"
+        MS_NOOVERWRITE="$NOOVERWRITE"
+        MS_COMPRESS="$COMPRESS"
+        MS_CLEANUP="$cleanup"
+        export MS_BUNDLE MS_LABEL MS_SCRIPT MS_SCRIPTARGS
+        export MS_ARCHDIRNAME MS_KEEP MS_NOOVERWRITE MS_COMPRESS
+    fi
+
+    if test x"$verbose" = x"y"; then
+		MS_Printf "OK to execute: $script $scriptargs $* ? [Y/n] "
+		read yn
+		if test x"$yn" = x -o x"$yn" = xy -o x"$yn" = xY; then
+			eval "\"$script\" $scriptargs \"\$@\""; res=$?;
+		fi
+    else
+		eval "\"$script\" $scriptargs \"\$@\""; res=$?
+    fi
+    if test "$res" -ne 0; then
+		test x"$verbose" = xy && echo "The program '$script' returned an error code ($res)" >&2
+    fi
+fi
+
+MS_exec_cleanup
+
+if test x"$keep" = xn; then
+    cd "$TMPROOT"
+    rm -rf "$tmpdir"
+fi
+eval $finish; exit $res
+‹ Kójí}kwã6’è|Ö¯@Ø9cj#Ó’ÛîN”UÎªmwÚ7~­åNgÆãÃP"dqM‘IÙV<şï·ª àK¶ºœ½÷Ä3'-‘@¡P¨*Ôµµï$³qèÄ®ıãÇC+ZşíÅÿºİî›†ÿ¾}³Kÿv·ÅwøÛÙéîl³ŞîöÛhõ¶»Íº½İ7;oşÆºûşIêÄ€Ê­LxNf<¨mÍ¦ÓÕ“„?–ıûÿÈß«³Ù2™xÏÎ¹3IÃ˜‡.÷ğkµ¦q8gé¤<fŞ<
+ã”ıGK~HxıÔ·tsÇõ‚ëììæ$ğ±Òœ'‰sÍÇá½ê3wÒÈSß#â'ìù©è®½;“¸‰ú`§7ÎõµüŞ»^Ä|Ï	näâfxáä:)O½9G°nª‹y´ÄGA”Ím™´ZÇÃ_ì³ÓÃ“‹°¬j«5ñ$aça˜š7í~‹ÁŸË§Ì¶½ÀKmÛL¸?•Ïñ/YD<6±}‡Ñ++kÙÎÁ+õRŸ›†\…­‹E<ö¾u‘±÷;-“T£Ô÷š‡sÆKÓø¶Û½ßù¶[n0	ƒ€OR/làãt‘À„Ş;~Â[Y»W#²E‹2c F;@ƒŠ°b©3é ŒË«b‹(L<¥á}2‰yÓËXLİÂ;7Bˆ8w‡ÄâMï}~Ëı¦—)ŸÃZq
+ı+ô‰Âş{çnxW ViIb'šÙ¢YRu²ÂÙ$ôó ¤cæ¤ŒßGNà2şÛÂñıÖÒc^Àb'¸æækµ´¡<×À`§Äû¦×awÜ»¥ƒ^[yèû€6BMg\‰|‡Inë0ÄAg¹)¬CvCÇ;/É¹·ª8@‹^={°Ê)ÈŸ€L˜ 3€BìY#¶h	‹ÿ’€uØØlwXÌ}OFú^E(;}f÷Täs»G9@Àƒ'qÈçO6ÂƒnGr~JRor³AÂïõ"V¼^EZo´Èqï»ôïr°»Š>uğzëÁ«¬æö³a*Fú¾3ö¹äåzª ß¦°ûÃš}Ií¼³@É¬R²*ëÀ+PrUÖY¡¦.ƒÈV´Ãßyî5OK4q3ƒøÆ;rÆÜ7Ë,Ùa)¿OÏÜ²: ëA:0!Zğµ÷m‡ãĞ®o¯DÀŠ`/o—‰7_øí5¸-Ù>¢ø$ª£¬»€^}Öíöéÿ5èm·Ÿ3d¹Wïi%’éa"Ğ‘l7÷©'®©-šP1°Yé›Í›³½Ì u1ŸƒÆ”l„ãDÏåÃçÓ4“ÀR4ÉÙl:Íx!¨FÜòqÖÇÌ›•‰¤7Öşáhøîè`_—e×IKö’ª^±4maeÍÓ~²»˜àÔóıqo¬j_ƒP%É)M	ØQ
+ÿ.—Ç>ˆwEZğ+â †øÙ¨ ¤ôï­|ıù”*BXI¬	Ú˜		r™G«ÖU=ü+´äÜ;ggÒ î3£ÔÄ	&³0°i+^÷ùØuúbĞ0âM&¤i€d¤ âÁép3ğ¸"ê33ÛF§Æün—xR¿UÈR$¢”§m¹×nW{ëş¥I:Ú;ÿAô$ØHLúÀÌ‹xÁ·È1Êhš»,ŸCP$k‘3¾·%™„;ô¢TUBy† ‘´/CÙXÁ¢ğAãÏª‡×î¬GÒz²<—²º$Œ•z½®^Öèue¬5êõ’Ø~²ûJUUh_2oª ”^Wø‘^/À¯èu5Dƒ^W‘Ç_B¨€Õ¤Û"8ğ´¨Ô¯•”B|9	QT#°¤wğƒ&!yxc]É(MÿÙ"‘­¨n¶7úº_Ñ(5NKûY`V®o¥OQ@*‘(:%_ •q*¢¡Õ :U¦Ïz”\ÃŠ~·©ç3„¥y„Z‰‘³ç/¸cëUài{‘ŸuH ®+B%¢¬µ_C_]|q‚!Ø—SA:1	4R’>hdÌ¥k=%B¬KDŒÂ¾</òØîCIm ¤§öU£j9Âü9´Õèói³¾†ahal/ò|/]ŞIúê3şšÔÛİºõZÆìç¶ë¹Ïá€?Ùø}.+¼1¼¦áôYFÔsª_Ï7´Ö^…Ï4¼ÖSzŸ¯ ×S†/¾/®$×^Ÿõ”¦®3s¥‰JL˜Eq8ù°‰ÏÀ_2“ÃÒcö>SnŒ²ƒIÅFÓpú¦ñéØŞ?8:¸8°?ìŸ~R“{â‡‰\Kµ-Ó	s*ÊÑ9lBÙmÌÌyAÂã´`¯cJzU~ ç£1Ù×Ss"‚ÆNœ½ cŠ¦èÚa3ïzæc†/y“› è2èj3W  ãH}Îú†±ÿŒ[ÀÜ›Ğê)VšXË[ßå&VU\
+°Y€X¶Ö¤UÊ$'œLÜÍ<—³pJË*h™˜%Z„)>Éq‘İˆ” ¯xbšİNXU|HL†‚;CGïcä–’S1¿ÆX $ûfq-Ô^®¥hjÚ`e	OÂ€—ö\`z íxŞ›ğ«î×È-Ğ˜®iüçêü¬JÍÈ:KRó÷+_3 5 :@91&á^AÛAÍQ´ìd°©Eßtæ¨Ãº8š†°;× êÁ€mÓ»åFŸ‚} ŒD’ciô»Ù—p:®2ú¬ûØ*ÌE0-¸ÆrWšËİÌƒE¯˜—° L®T¿¢Ë¼)3óv“6ˆFáœB¿V	ÆôdÀ0lYy/aü×IÓX…éÍ$%…x§U°T‚“5	¿›qp¹ëÖf‚Ó,R'[´*òñ
+_yÁâ¾Ïh à¿òj:f,æj*l0`;ÕA—bÆfoÅ@ÀjE<¸ÿô`»Íƒ•Æú$*A¶æÎätT'áÍ`<–MAD—û©³ÕÛî¶ë˜Hv°.é9­Kåû¬[ÏN9¡ª{.‘£yÕ {%A'/•ŠI(æÿµühŒAÙŞ¬Â’d5qãZœˆšáR©…+À¹V¨D+¥,®2­´´ã0LW6—êäJl„ÓÒì¶+SÂ>«ä«ˆh£H•ÈH»¬í ­:ğ¢é³$Uê&{Fu> ]ô½|}Å6ÕçŞU¡ËÜ¹—„€æğÅ¤j–˜M@Tÿ4”Ì’Q—u¯%î7•%Úl^¢2&s/0Å³†ii|Å½óğ–§¡lÏ¶F¯<›vu}cÆcÂåş]Zã
+–«ô~ôÃ±ã3ÜôÀZL˜c9‚¯ì.ŒoäŞCæj(ë-ÈÆloÜjºã °D…ÍFÂf`ÙºØé:Á2',6æ~\ã`q"ìş«‚#+Æ×ßE“Ç·`ÃŠ¦Nù`êQÊR¡_ªx€§6p&ìæÇ¸Õ|BÅŒÛyaïé¨Ú½…µ¹ó}w?¿/¹<›=	€4Ôsúö6C$ì‡œğì!ÏOeƒJÓú·4‹©Z)!ü¡1,|¥ˆÔ5æ¼Ş;FÏº/54¥ŞV¶l+K5¼: Éû^2C&+ëŞSÂ1ìnEËÜ‰ÉZ”+kÓxYiª+t­(òjUKs%H¥ßŠú‘“ÓóãáQI­¾b¬w¼Ø;cI8¹ád!¥ÜqÑØwd5Ãªã¢:–…ÈÔ¥}­ØÆ×XF­,ñ)¿ßÛ‡'õvtº÷“=º8?·WDg
+ÿ£ÖèôÈÆşpöùÁÇÑÁpÿ|ï'@’•n]‹ş<³Ûíî¶Ÿèlìc–`G1Eæ¨DÔJÀBD/kY–QY…O°“	Ráñåœ']A|*jØQÃ9·¡ç‚ÛÈùï¤óf”)®ÅVÏ–y¼uAŸLà2P¶tmÑ£Ã\‡ÏÁ%+JY=\Á«ZŠ‰ßÓDèœ¸\%2¯­·’YHû)•>¨Y¿w`“ ª<ã Ã¸Ïø£Ñ~D‰Mi=‘RÂ±@iY-UMä2LË%(<RtœÄ+òZ¹³™úIµœáx)Å±1Ü”¤Ğy*¹@Î½(¤\cU©³­à3³k§ÆˆtœÍ‘ÉÂ9{@XeúÓ)ÇÆZ ¿´Í]Íúµª1sEe{Ö˜rrkît¿{SëUÁé4™÷d•WŞH´¿PÏÊëª£Jÿ
+L$ˆîõâÒÛãeÊaGÍ©C¬Ì‹Ô$0u¤÷‡9p^&¡ËÍ'™xŞFx8ö"³¾wíCI$Ù_&Rp6y«¶Å­ã/xR<’PsÊ"çitŒvóx¢&p›9õC'5½v»~xØ¡D8
+5jâL¹¿L™«ÄVcÚ™‚‰¶3}“Ñ"1|G¢¡ûÅ¥ä¤ •ZzÔ,+V„ÃìE@'{"ûĞÅ˜¢Ÿ›¼dT"·J5ÈKUÃ5Š¯¶2Xj3
+ºO«¥ÇËŞ›«Ç'Ê›Nà¨Î!=İG	éñåf~Ú©Õª¥Cs-çŠÂ"
+%’ŠÛW}k{úl"ªK$Ø¾zªƒšáaiöuÓ*TòU&%‹ÕŒvÖ›Q^cXšÎÎÕÊÖÙæ“=yj")Ãâ|J™S5©İõ&UÍw–&·{õ¬^j’Õ7ÏáÙæ:µÆ^InEÂ2“Öu—6Ë3–…µ~mõãm¥'Ï™îêÚ£ÆJ—â”ó5ëo×”P½
+§4ïo¯êI¨şğ)Æ.—g$khÔt¾[o:y5Li.ß]­l­&’?yÆ,ô\eq…¼mÆİõæRN¯–¹²{õŒNÙRzŞ0=¹ë‚á{/¶õ:îœO< ”Ûù$œG>§­#£È‚‘	-EÀ§{mg@ñIå”îóõœÏ8qöäÌI(é ì3ÚÁóÆ\3X«ı5×¤Œîº(h‚¾û›Î’AÊç‹ÅµwËa?‰¸bÁùÒ²ÿQPi.¨ö±˜–'öæ`ºÙfMÄÃ»#’)±+Ş*î¦í"yâzj<ä>²±»Qnš°~ûm÷~g§kÔ$›EúQäÏ½à|:ÁNAØ¼^
+ĞüÔ’9Nø3•óMgGWçšqí‚»#-÷
+~ÀŒìoÛÃØf¥´0ŸÈÄª‡áMLÿ	"Ã4S;½±E€Ølë¡¾4Œ',†»‰$3´Ë~7 4á>1W2™qwáƒğgó&;²36ë¹‘ˆLÖÊx	E™î–3%â¬ÌÀêm'„“Yì^räaõ„˜LK/¨“Vu.MAÊõ=Ô\•'ïa“ºšä¶V‘³][_/X£4œgKv_`Ø3ÍGR„Îd¼®ğ€8°´€Å2Ë²ï$Â5a˜ª’	Iî6…HzEâ‡ß{Iš˜+“ŞU_öÕ©‡'ë´ÆH+c Î½…Õ@±Ù®Ã RÖw’¯;©„¤ºŞ?ƒŞı+¡6å—šD‚B\§ÚNQU£ïi´›úİ“çj«[-E«L—×àºk‘†Ó9€Dª#Ô9nìÜÕ½®¨7í‰—qttælƒ1 Ó[²^Ò¼\Ò}÷bâ×"uÌU ÍìX»Lfÿd™×šˆvîæ(aÈ-Yİ11õâ$-ÔåŠíÒj6ÆË~)s\+ÀeV%fM'Iô½‘ôµ,YÀSJOæ³Lş7=ù)ô\‘·0s‹A÷¾À÷Wìp*÷­Ø‹¨NÇwnbbá77‘ıñ²'
+@ŒÇ¼ùœ»p”¿lÒ>[t	fJ|}Ûf?°°ä“ËŞÖZš!fA™ŒĞtƒDaƒ%!óR/‚“óDl¡4èÜñ?#‡ 7NEJÑ.
+}×ÏWÓd-ÕÕlÿí¯¿ÿÿ¬-ä­9ê¸qŠÒ¯êı_½í×oßf÷½y»Ãº½7ov_ÿuÿ×Ÿñ‡uÎCÉ¤3†'#¶muAËŒ)!à‡×´ƒü¶à@ «Õ:š.Ç"æÓğ”nF#ÊÌ[Ì){* J à&$ëF†î¾`M§5ñ½É=¥:©a°ö-pûotº7:İÁ·€ÜLğE£Ø»Å>-ifÂ(ÅñFéÂÅ
+UÑjQY7Ål{º À…­RíN Ö¡#6&uX˜d×™¡+£r¦òÍ»€‹¯­ì¹…<˜çã¥êònÙØv*¨j…” ITSñµ±[²ˆ°µğTXÀ}z‡ùÍ§ú©NàÓQVƒ%®'0 /ò`¯@Îˆ«DNR5ËñtÈæiö7Ğ÷a<á9Ó;s»V¨êhÓœˆ]óÉM(°¥¢¾¼@PU7<h…‰Åƒ[/ƒKct`~:<³÷Ï>8·Oì³áÅª¡2RpQaİ?á·YšFı­-'™ñØ™YNÌœØÛÄw·@ö¡ïÁñğ;È®ÿ¥·QMÎ†#¼Î@ƒ^¸ Ç`ŒÑÅÇıƒ“‹@"XªÛ+QëÀ€ışğüàıé/ö»Ã“áù?°ÁRcK²ÇÖdc%ıÖ"‰·|oœ=—ÿ&-í€ Ÿ)…Å‡.ï³qúÊÂl³ÍrF¶¤h‹CSWwfEÚ Jd+Oõ-)½»bèâei¿ÉçX!âÄKÛe`V A¡±H±Ûxôa‚B<áqZ¨õQÑ_‰ A£ú27œ[ÔÇK—rBb‡`»IÀ[ÄX	AÚ±xªã~i¥ËûÉšÜ–
+?è„ÎÌÊy×µÁ¾[Ì±ŞØ”7…3Jg³e%UemL	m ÿmËœ[ïZLHgvLQ+Ñ³_>Tì÷AÉÆ¢à›{<é£>ÆûÉvÀßä¾³Tv‰Oò0ŠZÛaŠ¡àÅWOû ‘Ãj|@÷ÌQ¶p"NwÉ–<-²‹ÊŸx²òğğ}õ=ÊËqäØÙÄ^a.ìÖ[•ä•Á€Àn7{((£5TzJèQ.@•Y>¦¥J>Ì×ˆbx¶± 2µ9:TéC„i¥²¤;P»Ô¡Ø´Æcu<ğªzWID—DƒJƒ´÷¾.*MaGu\€“,&èïN°«U[¨]ùW±ª”4«å
+Ø0Mµ•à4€9öÂ…ïÉ9f<"½ æ£+±ŒúÚÆ.'?È¶[W°eófœk±óŒ½ö@âò˜ä,š1`n%>ç‘Im”¼’}µJB9¸bJFÕ&A_dñ½çûh$\ÉÅxîÉr 1ó° `oºT«Z/}Gáõµœğãá¢Éß–NŠ¦†œKLzM)RO{êqc9ØÏZ©ç›{”èCİj‡ST‹bà®i¾[Z'ÃãpéÓ{c´e¨\šáÊÏ1gdßğebÒS%EÌ«ÌƒÒğª‹œ~B…Ò«õBCD,’=Nƒ'‘€66-¤Ä ïj‘1mj`ª®~‰vÛù*ÀÆ&…Ã©©QPKKHp$\‚L(nB_6÷r$„Ÿãs®dX@›R=")tÅeìŒŠ˜è0é%€5ƒ¶¼›4ªL?o°ú_IçUE›icPêNÖBRŞdƒfƒøÃ;˜	˜¤0§àìĞP,ñ"(Œ¥Ü0„k„ÇJ2‘«ÜÿÉÅˆŒLi¤©D­®ğ]jŞTøÛÜÜddš²Ÿ>á×<ŸT Ù*hşÕY:°îğ5·É­Vl©YÖê¿5½%© Ô5e…-vôT÷×nì‘ùL³ò‹j·V;qÒSi9€jƒwÀmZÑWJG¥¡=Ó[cEñÄ6
+í/è‚€Ô‚³q‰%€ÀZ‰iu
+x·¯4ŒõC™E$
+â­ÑHšGÜUş.ºÉÒƒ$ÓW&(rØ“$œH¥óÅó	¨|’)˜b‰‘4ZÌ6ÌyønoÿàıÿÏOGÇ'§gÿ}.ĞÏŸ~ùÇ?7à­3€d^Ï¼ÿ¹ñçAıóßŞİ/ßÀÎ"€7¬8©&zåZò:L ÖF-´ızWÏ‘˜Iç­*hr”ÓHT¥ëÁÚCY TÌBèª"ÏVD~…¬3¯u¢Z„¶ZXËmlşuµÈş+PSÖÄöØ¼¹G…ôRuÒ¹õÄ¹¥:[$‰°¡­ú•(›ìº[s<;ˆ]*_)LjEã5*SOÂ¼çÜôT@U&¦P´ªÑæš»êàZ¢^‹í¥±ÿÍ­dÔa8b	ÅïAqLo¥¸7ˆâiä„~“¹©îß~bŠjzÿ
+hgf.øÈ°bù&§˜"n¾¶.hÉkË²bÁ~[xi1uS\¤şª,u.S–29®Øè=¼•Ó“¶MYÛFÂÚ¶Ì£à¯øÿVáÔÃ2Æêøÿöî-şÿ¶÷ÿc§÷ö¯øÿŸÿÑêSı&ÕĞËR[¼$ä'EÉ¢ğïpôáà|ømïáùŞpÿ µÓÌ‰İ;'ÆÔ Ïõ¶ğS/Âò'Õ]êƒ­Şc~—şçLyù¿ƒõ~ä´âyŞºs– F¥EFEúx“F”öF?ãŞ"3añÅ.D|	˜ÀE q~€8…%N	(|™	ÀNÅ±1ÔwüÖ› ÒéŒ.a #{-yd,NPÊ¹F'e¿şzëÅéÂñíÈÑùõW ÀH„Ó1€ùá©DVºmn&Şœİö„şRíY]fí±C$:¿ş,LÒşîëİ×ÒD•=·‹=·‹={]kÛêY½nµ§O—3µr2p¸1ó8tÇZŸm<Ÿ vû»]¼Cì~ı5Z
+¢şú+…í8w¥³V$©\
+Ay‹g‘´Ğ$ÁÕõğJy€°¿µ¥Öèêûtx9SÉ&ã…ç§›äâ©ÓÉÍú© ˜põ}’Ü¶Š‡*Õ·4^LÒj'û±˜ÒÇÈß²YFï†Á³ƒı€{§'ïüx>¼8<=é³³\ Ñ€"¹…VC×Å(+HÇ«uàc»²ÀõÈu(JV+x	…Ê&3Œ˜‚á`@c=vòci­UÅ´ÖËOğlx><>¸88õ	§KÄö’B]@Ñ+LŞ\¶r³ûl†ñ€^?;‰"stŸs‚îQ¶øƒ;¿ÑgÆŞÅù‘}şeñ”J¯ğö©0š,œUæ$ĞîÇNì¹}&{s·Kú ÙmŞ%Ùó'ĞÉ“<ôçÏR¡©û+vş‹-—AÜtl%“‰döK=S«Ô©0dÍ»läÃ‹°M¦ğ-AQÁ¼o‚®µéƒÛ}ƒ%@¾ƒ7ü°ŞceÊ0Ô1w‚½0ô±ª¾ŒFù]™ u,©Ÿ¼hàÂ³R#`²³z.¬i°zéÎşiS(ıá“İ³+@õîÙÃ'»W¨§={²3†Ú> w‹^fá†÷Oİ;ê¢ØYşìø·¼hİûç¬¯:HÔ°¶ïè P³†©i°z.ïììöÂ”şğÉî‡àŒÃQåšwÏ!Áh	6¯¡ÀáÉ…Ÿo¤âQ}¸ú×O¸]3çìô>*Š²Ô^¬&´~¿àµ²¯?Èï¸u@ôçO9lÔC‡+µĞZ' Çw­€Õ‰ÙMŞºåiµF‡ÇöÙùÁèàöÙ|‹Í?Áh³}qìÛŒ"ğ¤»WŞ.b_>°Ò	VR”ÌÕ-CÎÒ¸İ^NÉxÍáÓ•¶¤4ylí¼~<&;<ÆJ	@¿Õ"ÛhÊ´†2å~FoLY•+J8ñv<#÷ƒÊŞ¸@x!à€çC»–ÑiµåhÅÌ¾ÀŒoyƒæd‚‹‘Ú$MmY,Êµå]¤.Ÿ:àD´y‰3îGƒ©ñiæ×”/±vW~4e —á±ı4ª¸$E×´±,"Õ}ÒïÀº«(ĞÏó„_ _IÆ”CÃxX¤!1 ¬i‰–xYdN•K|‰§«Õ÷†ÿ «ÄN´ßàR«C¡àZ`à(#İ	ÉJUH÷À[Æğ‡üFç‡CØpOÏ/dZ	çz	]ÆXpcfœb,ØÅÎï5G0ñºŸ÷;T‘kd&İî®‘õ,xK¢“æ„úŞ ¯¯ªØ—t+M—Gïºà¥Pnëİğã¾Ò§×ÛİÆŸ­”¿[9¢>‚>¥¬†$Ñ‰–~Ş&Á’!5îb<EÓ²æ®,º–3®ÿ!Ì¼¼¤”lÓNc@q¦.A'ÑÌçU.ÛÉÃŸ1’ R‡ú|1`¢üï"¢vCQa€aF¢áˆÅ%c†¿*´ì0ÙVu³byC¿xá„¨/ÿÒ‹y2(ª8Û4ñÄáÛê>$û]ì¥êjWº¯ƒÑõDvèĞ¯‹)i¼CŠÎá•/nBZˆ­ÂY.qn¡º˜¶ª˜¾•”7±ä¥FcgáRIAO¯_Ígd¶„T½ò–`L€ã v‡¼xßA¯™>$˜¥“x­ásyP%İ( dEİz	Ö‡Ïİ¬‡U#¿¨¿ØPçàbı±»¤"xOI@•{@±ŒP„[’6„t¦JµºŠ¶ìßÚZÁd©5Ğ.”ØdéåÂJĞ­q1Ç<!O§Õ3³]›Zh†ŒJD\C.¢‚²¢<+¿‰A-id‘A¢i›mÍŸÆN¿U{‹®€ú @Ëºe¢áµ9%°5â	Íl]¨AaMärPù™>¤è\;ŠxÕ*“Mğ İi$Œ[ùº‰éEª2›–¾ÃÔ[ù•Ü`ùy.‚4«î#I‘Ï/é­eYòTPŒåŞ	ıÔ$ÇÄÉBã‡>¼{÷áƒAgQ»öF‚ï°×ù¸rY!D÷º­«15¥Õ€Q¦iSÿaÓ\7z‘ ÎTœœ®å’ì9ä¬DÜ€´½+/@’§rT‹6ûOöİ,£j*Õ¬.õÑšñ{³­¶¥»E¤©,b|0Ø²u2@—ßõ¿ƒwÛêÍU;c…ë“óâ^üÖ//#--½ï¯{jt*+L×'_'—İ+ù¡wÕnÃ·ÌŠ ÓîãCı*W·bßïhVt}ˆ¯i3b_.İ¥åvé ï‰û»3µ“½BiU˜äÊñJû…fíÚÁ¦İb£äÈ¨mjF¬äRÕ…k²xUMì±”ó/à,@™ªmm³Œï«õÙ½bMÕš9/‹Cm:XT^øX(µvñ4av’P[ÒbÎ™îÖ.¥W¼ß!TfL?Š}ÚÕkh¡©—4×Î‹5?ÏOO~¼Ò’ñŸm< ØÇKX‹ ƒ|Ÿ9øÊ'VİwÄêª üÒ®,ä9ç/§x@åpIu”,È(Buı¨ùUûq‹Ú—¨Ö~dbHC3¯ôÚıTÄuÄ¥$ÅÚiÍºÛÂ¢šP=ÂÖ]fN`”î©¿°ºö ilfAĞãòİ¾Oïâë +•húLCË4ql¼8 vºº(/YÒ’°îgmDÑÂzd'm¥R¼'´òçêâ&¥û\})§{!ıf™mÔõá+úY"áĞÑUÃxßcŠ9ª–9L˜A¿Ê¢¸kj+<¦Aeÿ*”Ô^ƒ©	²-î™¤»>Ì¨şÎ@M[ştÅ¢Ë´7®)Î4Ãxƒe<-5õHÏSˆt1©6lù¢Ï'÷œ™ôéJ†ÒÃ‰ÈBe»ƒ*mÄ¦ ©|¥‰'EƒêÛù%f|À”ç³,ø*R<W‘¯ZH/©iŸÅ[tÓÄSüõ\•[ë¿42hj«®V5¼V¸™‘É{nW±Ö­«¥|ÅŞ-Ğ¡DU“Ô’×Ü\-Â‹-ñ<èÓÂ§—2ª,NÛË <"ŒPŠBâG,rSŸqÌúcÜôJÚ„À@·’E`"Ïu·[ôc
+uƒ«¿rEÔpú¤)xJ•í¦ÙÒıîyø•\®büÕÊ\‰¾]˜:f-?¼¶§ıº&YÏYÊjÏeÄEFÂ„{šñ €®Ù¦jzè²vG­¹Ì[G"i°:,‹u6İµ«ÇqéÄ0p÷ƒÏ±‡Ì#…ŒÏ*ıäÄXóÛGgMê^Q+O*]'.¹6FY§+ıeéL±´¦bÆV—EVöªÅD\L:ï0üU/,FÆËÕ†:Î£Öz’ÜZâ‹©@hK^©£ X‹5£E—üH
+ÓÈ®¯¡ßd¸ıO¯«\æ\w¥.‡ïL	­]˜ˆ5õÉL±)RBKÍ0+ÀÍ-x¡¯¤R§rZÌÿñôÃóÎÉ²«H5|5`=!å¥J]*¾	£ìTMn¶yH©Ğvv¡Èœ¨ÄYyØîwfÛò’Ïjª¤FŸŒ982À5©óè`aD–
+°õ
+î(OÓ%a.ÑúŸĞğ‚ \{nûÖÎôÑKÔa·¸J¿{‘¦²[s«ÒC6—Gpª´!Pæù„‹×2—8à2I<cèzÍ ¨0Š6¢TÅA½iAzÖ5ø©§¼VÚèätmÀ´ÁF$Ê+¨`~ÛâİRmĞ-ÕÆ—mß’
+4ˆ<vÕ´qçn
+şdµW)¡UŠ¨T’Nk#Qÿ‰/éBçC¼"^¨k…´3a„ÕvÂMX1ßÚË£µêÏYn}-Ê7IœFšRÏ‹ÎUüPiİZè‡Öƒ&uFg#ÜŠBÓ7YÑùê¿é¬íÉv×JfPı÷Ûİİ¦úïîÎ›Şvéş—İŞö_õßÆß«¯¶Æ^°5v’Y«…	øMØÑŞùáÙ…½x>0¾6ÙÄeøëÅ”/1¾ƒiôÁ~<ß;¸ì^škìï?0JXà8²¿ÿEw.<F')9ûÇÅ‡Ó<00?œlY”¹¦Û+¢%9Ák«×İJ@-mb0Ú¹æIÿë¼^®qxlÏ„ÿ2Ğ~¿d›¿>ê¹Á®¾§Úr’”¼µ*6@ B“YÈŒõ«UÙ“õ,¶‡gRQ#îstj@?{<1¾ 4Îæ+&éÀ6ç,ò"¶¹	VJ‚*N'®6E1ôúûÔGêœ,ÉÂX>`Ëp3$¥˜ª‹mˆCÑf´E7ŞáÔ0kâÅ áŒ°bjQPm[ÄV	X/°ò&KŠ@yvk˜4x›,;ôòığ:Lñ6˜Í˜+ÿş·šš2ªÏÄàjqEˆØ½,±¬EN˜¡
+ºoèr!ã¹46e·
+=Å¼‰ÂÊˆ]:D‡}-ÃŒ/ç´m‹Ñ9E\u1Ó~VöóEüB½EJ ÛçŸìŸ:PşA’Dn¢¥ØzM'ã{qD­÷={”(/: 	mQ§D\“,ÜY[ùS0±ÿÍRÎÙV:´ç ®[d+°¢'ßU§‹µO€˜—ÌhaŠÅ®cèºù›Çv_£ş÷ÌÅ1kg»…-åX9‘%pî~e¼àÂ¾¶X~<\_cÃì¨İ­¬˜Îny%2àêÖB’ôÙ×¹²7ZJ|íiİq L­wç§ŸÀµÏ÷_%G}ı‚4ÚÑ˜?ûÍ¬¼ÛÏ¬}¡¢”àÍiİ¹ÆßşÙş!ßÊ@"ğş¨¼uñg‚êš–·f¨?äqO¬¹ÃEà×.AACŞ0	Ë ÔÔÈ	Íğ×·ğßÂOde²R£4ENş{†µŠzî¾ı}1ßµvéQ–‡ßèm¿¥ßøêm¨ßø2t•„úëbGdIÄÅ*¹¼iôS”gf¶é·›ÉVX)ƒe]²…RÒÃE·>B-¿'/YE”çÔSXákIúZ-4©m%‡XÆ_wQşõ÷×ß_îßÿ£Ná ¢  
