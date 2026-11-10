@@ -67,7 +67,7 @@ python3 "$SCRIPT_DIR/Dashboard_GUI.py" --auto &
 GUI_PID=$!
 
 echo "Waiting for GUI to bind to port 5005..."
-while ! python3 -c "import socket; s=socket.socket(); s.settimeout(0.5); s.connect(('127.0.0.1', 5005))" 2>/dev/null; do
+while ! ss -tln | grep -q ":5005"; do
     sleep 0.5
 done
 echo "GUI is ready!"

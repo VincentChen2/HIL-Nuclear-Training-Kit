@@ -293,33 +293,48 @@ class Root(Tk):
     #Read lines of serial at a time
     def read_serial(self):
         try:
-            # Wait for datastream.py to connect
-            self.conn, addr = self.server_sock.accept()
-            print(f"Sender connected from {addr}")
-            buffer = b""
-            
+            # Outer loop handles multiple sequential connections
             while self.connection_status:
-                data = self.conn.recv(4096)
-                if not data:
-                    break
-                buffer += data
+                try:
+                    # Wait for datastream.py to connect
+                    self.conn, addr = self.server_sock.accept()
+                    print(f"Sender connected from {addr}")
+                except Exception:
+                    if not self.connection_status:
+                        break
+                    continue
+
+                buffer = b""
                 
-                while b"\n" in buffer:
-                    line_bytes, buffer = buffer.split(b"\n", 1)
-                    line = line_bytes.decode('ascii').strip()
+                # Inner loop handles data from the current connection
+                while self.connection_status:
+                    try:
+                        data = self.conn.recv(4096)
+                    except Exception:
+                        break
+
+                    if not data:
+                        print("Sender disconnected. Waiting for new connection...")
+                        break # Break inner loop, go back to accept()
+                        
+                    buffer += data
                     
-                    if not line:
-                        continue
+                    while b"\n" in buffer:
+                        line_bytes, buffer = buffer.split(b"\n", 1)
+                        line = line_bytes.decode('ascii').strip()
+                        
+                        if not line:
+                            continue
 
-                    values = []
-                    for i in line.split(","):
-                        values.append(float(i))
+                        values = []
+                        for i in line.split(","):
+                            values.append(float(i))
 
-                    # Update GUI safely from the thread
-                    self.after(0, self.update_values, values)
+                        # Update GUI safely from the thread
+                        self.after(0, self.update_values, values)
 
         except Exception as e:
-            print(f"Error: {e}")
+            print(f"Error in read_serial thread: {e}")
 
     #Update dashboard values in real time periodically
     def update_values(self, values):
