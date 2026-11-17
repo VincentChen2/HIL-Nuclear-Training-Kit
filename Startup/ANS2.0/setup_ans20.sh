@@ -12,13 +12,18 @@ if [ -z "$SIM_ARGS" ]; then
 fi
 
 echo "=================================================="
-echo " 1. Checking Dependencies (VDI)"
+echo " 1. Checking Dependencies"
 echo "=================================================="
 
 if ! python3 -m pip --version &> /dev/null; then
     echo "WARNING: pip is not installed or not in your PATH."
 else
+    echo "Installing/updating required Python packages..."
     python3 -m pip install --user pyserial opcua selenium matplotlib pillow --force-reinstall || echo "Warning: Package installation failed."
+fi
+
+if ! python3 -c "import tkinter" &> /dev/null; then
+    echo "WARNING: python3-tkinter is not installed. The GUI will fail to launch."
 fi
 
 echo ""
@@ -43,29 +48,34 @@ echo " 3. Launching Browser Automation"
 echo "=================================================="
 
 sleep 5
+echo "Running automation script from: $SCRIPT_DIR"
 python3 "$SCRIPT_DIR/automate_browser.py" &
 BROWSER_PID=$!
 sleep 3
 
 echo ""
 echo "=================================================="
-echo " 4. Auto-Discovering Raspberry Pi"
+echo " 4. Starting Dashboard and Datastream"
 echo "=================================================="
 
-PI_IP=$(python3 "$SCRIPT_DIR/find_pi.py" | tail -n 1) || PI_IP="localhost"
-
-echo "Connecting to Pi at: $PI_IP"
-
-echo ""
-echo "=================================================="
-echo " 5. Starting Datastream (Sending to Pi)"
-echo "=================================================="
-
+pkill -f Dashboard_GUI.py 2>/dev/null || true
 pkill -f datastream.py 2>/dev/null || true
 sleep 1
 
-python3 "$SCRIPT_DIR/datastream.py" $SIM_ARGS --host "$PI_IP" || true
+echo "Starting Dashboard GUI in the background..."
+python3 "$SCRIPT_DIR/Dashboard_GUI.py" --auto &
+GUI_PID=$!
 
-echo "Datastream stopped. Closing Browsers..."
+echo "Waiting for GUI to bind to port 5005..."
+while ! ss -tln | grep -q ":5005"; do
+    sleep 0.5
+done
+echo "GUI is ready!"
+
+echo "Starting Datastream ($SIM_ARGS)..."
+python3 "$SCRIPT_DIR/datastream.py" $SIM_ARGS || true
+
+echo "Datastream stopped. Closing GUI and Browsers..."
+kill $GUI_PID 2>/dev/null || true
 kill $BROWSER_PID 2>/dev/null || true
 echo "Done."

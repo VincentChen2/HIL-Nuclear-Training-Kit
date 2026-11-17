@@ -87,22 +87,18 @@ parser.add_argument(
     default=None,
     help="Override the OPC UA URL (only valid for OPC UA presets).",
 )
-parser.add_argument(
-    "--host",
-    default="localhost",
-    help="The IP address of the Raspberry Pi for TCP connection (default: localhost).",
-)
-parser.add_argument(
-    "--port",
-    default=None,
-    help="Manually specify serial port (e.g., COM3, /dev/ttyACM0). Overrides --host.",
-)
 args = parser.parse_args()
 
 preset = SIM_PRESETS[args.sim]
 
 DELAY = 1
 LOG_FILE = "reactor_log.csv"
+
+# Serial output configuration
+#   Set SERIAL_PORT = None to disable serial output entirely
+#   For testing on the VDI, use "socket://localhost:5005"
+#   For real hardware, use a COM port like "COM3" or "/dev/ttyUSB0"
+SERIAL_PORT = "socket://localhost:5005"
 BAUD_RATE = 115200
 
 
@@ -127,14 +123,14 @@ class SocketSerial:
         self.sock.close()
 
 
-def open_serial(port: str, baud: int) -> Any:
+def open_serial(url: str, baud: int) -> Any:
     try:
         import serial
-        return serial.serial_for_url(port, baud, timeout=1)
+        return serial.serial_for_url(url, baud, timeout=1)
     except ImportError:
-        if port.startswith("socket://"):
+        if url.startswith("socket://"):
             print("Note: pyserial not installed, using socket fallback.")
-            return SocketSerial(port)
+            return SocketSerial(url)
         raise
 
 
@@ -224,6 +220,7 @@ class ModbusReader:
 
     def connect(self) -> None:
         print("Testing Modbus connections...")
+        # Test only the ones that have a modbus dict configured
         for p in self.parameters:
             if p.get("modbus"):
                 try:
@@ -272,21 +269,13 @@ serial_port = None
 try:
     reader.connect()
 
-    # Determine the target connection
-    if args.port:
-        target_port = args.port
-        print(f"Using manually specified serial port: {target_port}")
-    else:
-        target_port = f"socket://{args.host}:5005"
-        print(f"Using TCP connection to: {target_port}")
-
-    if target_port is not None:
+    if SERIAL_PORT is not None:
         try:
-            serial_port = open_serial(target_port, BAUD_RATE)
-            print(f"Serial output open on {target_port}")
+            serial_port = open_serial(SERIAL_PORT, BAUD_RATE)
+            print(f"Serial output open on {SERIAL_PORT} at {BAUD_RATE} baud")
         except Exception as e:
-            print(f"Warning: could not open {target_port}: {e}")
-            print("Continuing without output to hardware.")
+            print(f"Warning: could not open serial port {SERIAL_PORT}: {e}")
+            print("Continuing without serial output.")
             serial_port = None
 
     log_file = open(LOG_FILE, "w", newline="")
@@ -311,14 +300,14 @@ try:
         writer.writerow([timestamp] + [f"{v:.4f}" for v in values])
         log_file.flush()
 
-        # Serial/TCP Write
+        # Serial Write
         if serial_port is not None:
             try:
                 serial_line = ",".join(f"{v:.4f}" for v in values) + "\n"
                 serial_port.write(serial_line.encode("ascii"))
             except Exception as e:
-                print(f"Write failed: {e}")
-                print("Disabling output.")
+                print(f"Serial write failed: {e}")
+                print("Disabling serial output.")
                 serial_port = None
 
         time.sleep(DELAY)
@@ -330,7 +319,7 @@ except Exception as e:
 finally:
     if serial_port is not None:
         serial_port.close()
-        print("Output connection closed.")
+        print("Serial port closed.")
     if log_file is not None:
         log_file.close()
         print(f"Log saved to {LOG_FILE}")

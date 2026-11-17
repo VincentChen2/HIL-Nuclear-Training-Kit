@@ -1,7 +1,7 @@
 #Physcial Reactor Model GUI 
 
 from tkinter import *
-import socket
+import serial
 import threading
 import tkinter as tk
 from tkinter import messagebox
@@ -19,10 +19,6 @@ class Root(Tk):
         self.title("Reactor/Turbine/Pressurizer Dashboard")
         self.geometry("800x480")
         self.connection_status = False
-
-        #Start the UDP Auto-Discovery listener
-        self.discovery_thread = threading.Thread(target=self.udp_responder, daemon=True)
-        self.discovery_thread.start()
 
         #Set up memory arrays
         self.timestamps_data = []
@@ -180,28 +176,6 @@ class Root(Tk):
         #End the process cleanly (especially with popups)
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
 
-    #Listens for the laptop asking for our IP address
-    def udp_responder(self):
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind(('', 5006))
-            while True:
-                data, addr = sock.recvfrom(1024)
-                if data == b"DISCOVER_ANS_SERVER":
-                    # Figure out our own local IP by connecting to an external address
-                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                    try:
-                        s.connect(('8.8.8.8', 80))
-                        ip = s.getsockname()[0]
-                    except Exception:
-                        ip = '127.0.0.1'
-                    finally:
-                        s.close()
-                    sock.sendto(ip.encode('ascii'), addr)
-        except Exception as e:
-            print(f"Discovery thread error: {e}")
-
     #Creates a scrollable frame and a canvas to insert widgets
     def create_scrollable_frame(self, parent):
 
@@ -299,6 +273,7 @@ class Root(Tk):
             self.end_button.config(state=tk.NORMAL)
 
             # Use a TCP socket instead of a serial port
+            import socket
             self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_sock.bind(("0.0.0.0", 5005))
