@@ -2,6 +2,7 @@
 
 from tkinter import *
 import serial
+import serial.tools.list_ports
 import threading
 import tkinter as tk
 from tkinter import messagebox
@@ -264,7 +265,23 @@ class Root(Tk):
         scrollbar.pack(side="right", fill="y")
         return content
 
-    
+    #Find the correct serial port automatically
+    def find_serial_port(self):
+        ports = list(serial.tools.list_ports.comports())
+        if not ports:
+            return None
+        
+        # Look for standard USB serial descriptors
+        for p in ports:
+            desc = p.description.lower()
+            dev = p.device.lower()
+            # Matches "USB Serial Device", "USB ACM", "Raspberry Pi", "ttyGS" (Pi gadget mode)
+            if "usb" in desc or "acm" in dev or "usbmodem" in dev or "ttygs" in dev:
+                return p.device
+
+        # Fallback to the first available port if no obvious USB match
+        return ports[0].device
+
     #Establish a connection with sender.py
     def connection(self):
         try:
@@ -272,10 +289,14 @@ class Root(Tk):
             self.start_button.config(state=tk.DISABLED)
             self.end_button.config(state=tk.NORMAL)
 
-            # Use a physical Serial connection instead of a TCP socket
-            # NOTE: On Pi Zero 2 W via USB, this is usually "/dev/ttyACM0"
-            self.ser = serial.Serial("/dev/ttyACM0", 115200, timeout=1)
-            print("GUI connected to serial port /dev/ttyACM0")
+            # Auto-detect the port instead of hardcoding /dev/ttyACM0
+            target_port = self.find_serial_port()
+            
+            if not target_port:
+                raise Exception("No serial devices found. Check the USB cable.")
+
+            self.ser = serial.Serial(target_port, 115200, timeout=1)
+            print(f"GUI connected to serial port {target_port}")
 
             # We accept the connection inside the thread to avoid freezing the GUI
             self.serial_thread = threading.Thread(target=self.read_serial, daemon=True)
