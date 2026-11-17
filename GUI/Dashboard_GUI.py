@@ -1,8 +1,7 @@
 #Physcial Reactor Model GUI 
 
 from tkinter import *
-import serial
-import serial.tools.list_ports
+import socket
 import threading
 import tkinter as tk
 from tkinter import messagebox
@@ -20,6 +19,10 @@ class Root(Tk):
         self.title("Reactor/Turbine/Pressurizer Dashboard")
         self.geometry("800x480")
         self.connection_status = False
+
+        #Start the UDP Auto-Discovery listener
+        self.discovery_thread = threading.Thread(target=self.udp_responder, daemon=True)
+        self.discovery_thread.start()
 
         #Set up memory arrays
         self.timestamps_data = []
@@ -177,6 +180,28 @@ class Root(Tk):
         #End the process cleanly (especially with popups)
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
 
+    #Listens for the laptop asking for our IP address
+    def udp_responder(self):
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(('', 5006))
+            while True:
+                data, addr = sock.recvfrom(1024)
+                if data == b"DISCOVER_ANS_SERVER":
+                    # Figure out our own local IP by connecting to an external address
+                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    try:
+                        s.connect(('8.8.8.8', 80))
+                        ip = s.getsockname()[0]
+                    except Exception:
+                        ip = '127.0.0.1'
+                    finally:
+                        s.close()
+                    sock.sendto(ip.encode('ascii'), addr)
+        except Exception as e:
+            print(f"Discovery thread error: {e}")
+
     #Creates a scrollable frame and a canvas to insert widgets
     def create_scrollable_frame(self, parent):
 
@@ -265,23 +290,7 @@ class Root(Tk):
         scrollbar.pack(side="right", fill="y")
         return content
 
-    #Find the correct serial port automatically
-    def find_serial_port(self):
-        ports = list(serial.tools.list_ports.comports())
-        if not ports:
-            return None
-        
-        # Look for standard USB serial descriptors
-        for p in ports:
-            desc = p.description.lower()
-            dev = p.device.lower()
-            # Matches "USB Serial Device", "USB ACM", "Raspberry Pi", "ttyGS" (Pi gadget mode)
-            if "usb" in desc or "acm" in dev or "usbmodem" in dev or "ttygs" in dev:
-                return p.device
-
-        # Fallback to the first available port if no obvious USB match
-        return ports[0].device
-
+    
     #Establish a connection with sender.py
     def connection(self):
         try:
@@ -289,14 +298,12 @@ class Root(Tk):
             self.start_button.config(state=tk.DISABLED)
             self.end_button.config(state=tk.NORMAL)
 
-            # Auto-detect the port instead of hardcoding /dev/ttyACM0
-            target_port = self.find_serial_port()
-            
-            if not target_port:
-                raise Exception("No serial devices found. Check the USB cable.")
-
-            self.ser = serial.Serial(target_port, 115200, timeout=1)
-            print(f"GUI connected to serial port {target_port}")
+            # Use a TCP socket instead of a serial port
+            self.server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.server_sock.bind(("0.0.0.0", 5005))
+            self.server_sock.listen(1)
+            print("GUI listening on port 5005...")
 
             # We accept the connection inside the thread to avoid freezing the GUI
             self.serial_thread = threading.Thread(target=self.read_serial, daemon=True)
@@ -311,19 +318,45 @@ class Root(Tk):
     #Read lines of serial at a time
     def read_serial(self):
         try:
+            # Outer loop handles multiple sequential connections
             while self.connection_status:
-                # Read a line directly from the serial buffer
-                line = self.ser.readline().decode('ascii').strip()
-                
-                if not line:
+                try:
+                    # Wait for datastream.py to connect
+                    self.conn, addr = self.server_sock.accept()
+                    print(f"Sender connected from {addr}")
+                except Exception:
+                    if not self.connection_status:
+                        break
                     continue
 
-                values = []
-                for i in line.split(","):
-                    values.append(float(i))
+                buffer = b""
+                
+                # Inner loop handles data from the current connection
+                while self.connection_status:
+                    try:
+                        data = self.conn.recv(4096)
+                    except Exception:
+                        break
 
-                # Update GUI safely from the thread
-                self.after(0, self.update_values, values)
+                    if not data:
+                        print("Sender disconnected. Waiting for new connection...")
+                        break # Break inner loop, go back to accept()
+                        
+                    buffer += data
+                    
+                    while b"\n" in buffer:
+                        line_bytes, buffer = buffer.split(b"\n", 1)
+                        line = line_bytes.decode('ascii').strip()
+                        
+                        if not line:
+                            continue
+
+                        values = []
+                        for i in line.split(","):
+                            values.append(float(i))
+
+                        # Update GUI safely from the thread
+                        self.after(0, self.update_values, values)
 
         except Exception as e:
             print(f"Error in read_serial thread: {e}")
@@ -371,8 +404,10 @@ class Root(Tk):
         self.start_button.config(state=tk.NORMAL)
         self.end_button.config(state=tk.DISABLED)
 
-        if hasattr(self, "ser") and self.ser.is_open:
-            self.ser.close()
+        if hasattr(self, "conn"):
+            self.conn.close()
+        if hasattr(self, "server_sock"):
+            self.server_sock.close()
 
     #Display the graph of a given value over time
     def open_graph(self, title_name, data_name, data):
@@ -446,8 +481,10 @@ class Root(Tk):
                 pass
 
         #Close any network connections
-        if hasattr(self, "ser") and self.ser.is_open:
-            self.ser.close()
+        if hasattr(self, "conn"):
+            self.conn.close()
+        if hasattr(self, "server_sock"):
+            self.server_sock.close()
 
         self.destroy()
 

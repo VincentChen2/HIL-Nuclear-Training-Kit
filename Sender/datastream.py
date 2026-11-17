@@ -88,9 +88,14 @@ parser.add_argument(
     help="Override the OPC UA URL (only valid for OPC UA presets).",
 )
 parser.add_argument(
+    "--host",
+    default="localhost",
+    help="The IP address of the Raspberry Pi for TCP connection (default: localhost).",
+)
+parser.add_argument(
     "--port",
     default=None,
-    help="Manually specify serial port (e.g., COM3, /dev/ttyACM0). Defaults to auto-detect.",
+    help="Manually specify serial port (e.g., COM3, /dev/ttyACM0). Overrides --host.",
 )
 args = parser.parse_args()
 
@@ -120,32 +125,6 @@ class SocketSerial:
 
     def close(self) -> None:
         self.sock.close()
-
-
-def find_serial_port() -> str | None:
-    """
-    Automatically detect the hardware serial port across Windows, Linux, and macOS.
-    Looks for USB-connected devices (like a Raspberry Pi in gadget mode).
-    """
-    try:
-        from serial.tools import list_ports
-    except ImportError:
-        return None
-
-    ports = list(list_ports.comports())
-    if not ports:
-        return None
-
-    # Look for standard USB serial descriptors
-    for p in ports:
-        desc = p.description.lower()
-        dev = p.device.lower()
-        # Matches "USB Serial Device", "USB ACM", "Raspberry Pi", etc.
-        if "usb" in desc or "acm" in dev or "usbmodem" in dev:
-            return p.device
-
-    # Fallback to the first available port if no obvious USB match
-    return ports[0].device
 
 
 def open_serial(port: str, baud: int) -> Any:
@@ -293,24 +272,21 @@ serial_port = None
 try:
     reader.connect()
 
-    # Determine which port to use
-    target_port = args.port
-    if target_port is None:
-        target_port = find_serial_port()
-        if target_port:
-            print(f"Auto-detected serial port: {target_port}")
-        else:
-            print("No serial port detected automatically. Continuing without serial output.")
-    else:
+    # Determine the target connection
+    if args.port:
+        target_port = args.port
         print(f"Using manually specified serial port: {target_port}")
+    else:
+        target_port = f"socket://{args.host}:5005"
+        print(f"Using TCP connection to: {target_port}")
 
     if target_port is not None:
         try:
             serial_port = open_serial(target_port, BAUD_RATE)
-            print(f"Serial output open on {target_port} at {BAUD_RATE} baud")
+            print(f"Serial output open on {target_port}")
         except Exception as e:
-            print(f"Warning: could not open serial port {target_port}: {e}")
-            print("Continuing without serial output.")
+            print(f"Warning: could not open {target_port}: {e}")
+            print("Continuing without output to hardware.")
             serial_port = None
 
     log_file = open(LOG_FILE, "w", newline="")
@@ -335,14 +311,14 @@ try:
         writer.writerow([timestamp] + [f"{v:.4f}" for v in values])
         log_file.flush()
 
-        # Serial Write
+        # Serial/TCP Write
         if serial_port is not None:
             try:
                 serial_line = ",".join(f"{v:.4f}" for v in values) + "\n"
                 serial_port.write(serial_line.encode("ascii"))
             except Exception as e:
-                print(f"Serial write failed: {e}")
-                print("Disabling serial output.")
+                print(f"Write failed: {e}")
+                print("Disabling output.")
                 serial_port = None
 
         time.sleep(DELAY)
@@ -354,7 +330,7 @@ except Exception as e:
 finally:
     if serial_port is not None:
         serial_port.close()
-        print("Serial port closed.")
+        print("Output connection closed.")
     if log_file is not None:
         log_file.close()
         print(f"Log saved to {LOG_FILE}")
