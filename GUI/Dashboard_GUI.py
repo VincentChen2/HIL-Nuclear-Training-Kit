@@ -10,6 +10,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 import datetime as dt
 import numpy as np
 import sys
+from gpiozero import PWMOutputDevice
 
 MAX_POINTS = 1000
 
@@ -19,6 +20,9 @@ class Root(Tk):
         self.title("Reactor/Turbine/Pressurizer Dashboard")
         self.geometry("800x480")
         self.connection_status = False
+
+        #Set up hardware
+        self.turbine = PWMOutputDevice(12)
 
         #Set up memory arrays
         self.timestamps_data = []
@@ -370,6 +374,10 @@ class Root(Tk):
             self.pz_temp_button.config(text=f"Temperature: {values[10]:.2f}", font=("Arial", 12))
             self.temperature_data.append(values[10])
             self.temperature_data = self.temperature_data[-MAX_POINTS:]
+
+            #HARDWARE
+            #Turbine Controls
+            self.turbine.value = max(0, min(1, values[14]/300)) #bind from 0 to 1 to avoid error
         except IndexError:
             print("Recieved incomplete data line from sender.")
 
